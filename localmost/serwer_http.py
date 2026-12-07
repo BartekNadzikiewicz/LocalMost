@@ -8,6 +8,7 @@ Ochrona przed innymi stronami otwartymi w tej samej przeglądarce:
 
 import http.client
 import json
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote
@@ -48,6 +49,7 @@ class Aplikacja:
                                           ustawienia.port_modelu)
         self.polecenie_llama = polecenie_llama or (
             [ustawienia.llama_server] if ustawienia.llama_server else None)
+        self.zamknij_serwer = None  # ustawia Serwer: kończy serve_forever po odpowiedzi
 
     def problem_konfiguracji(self):
         if not self.polecenie_llama:
@@ -186,6 +188,11 @@ class Obsluga(BaseHTTPRequestHandler):
             return self._json(200, a.ustawienia_modeli.odpowiedz())
         if (metoda, sciezka) == ("POST", "czat"):
             return self._czat(dane)
+        if (metoda, sciezka) == ("POST", "zamknij"):
+            self._json(200, {"zamykanie": True})
+            if a.zamknij_serwer:
+                a.zamknij_serwer()
+            return None
         if sciezka == "rozmowy":
             if metoda == "GET":
                 return self._json(200, a.rozmowy.lista())
@@ -288,6 +295,8 @@ class Serwer(ThreadingHTTPServer):
     def __init__(self, adres, aplikacja):
         self.aplikacja = aplikacja
         super().__init__(adres, Obsluga)
+        # shutdown() czeka na koniec serve_forever, więc nie może działać w wątku obsługi zapytania
+        aplikacja.zamknij_serwer = lambda: threading.Thread(target=self.shutdown, daemon=True).start()
 
 
 def utworz_serwer(aplikacja):

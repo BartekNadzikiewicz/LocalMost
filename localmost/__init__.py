@@ -1,3 +1,3 @@
 """LocalMost: rozmowa z modelem uruchomionym na własnym komputerze przez llama.cpp."""
 
-WERSJA = "0.1.0"
+WERSJA = "0.2.0"

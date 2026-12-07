@@ -78,7 +78,10 @@ label input, label select { margin-top: 2px; color: var(--tekst); }
 
 #nowa-rozmowa { width: 100%; margin-bottom: 10px; }
 
-#lista-rozmow { list-style: none; margin: 0; padding: 0; }
+#panel-rozmow { display: flex; flex-direction: column; }
+#lista-rozmow { list-style: none; margin: 0; padding: 0; flex: 1; }
+#zamknij-aplikacje { width: 100%; margin-top: 12px; color: var(--szary); }
+#zamknieta { grid-column: 1 / -1; text-align: center; padding-top: 20vh; }
 #lista-rozmow li {
   display: flex;
   align-items: center;

@@ -11,7 +11,7 @@ a LocalMost daje do niego okno rozmowy, listę zapisanych rozmów i ustawienia m
   (nagłówek Content-Security-Policy).
 - Aplikacja używa tylko biblioteki standardowej Pythona, bez dodatkowych pakietów.
 - Rozmowy są zapisywane jako pliki JSON w katalogu `rozmowy/`, ustawienia w `ustawienia.json`
-  i `ustawienia_modeli.json`, a dziennik `llama-server` w `logi/llama-server.log`.
+  i `ustawienia_modeli.json`, a dzienniki w `logi/` (`localmost.log` i `llama-server.log`).
   Wszystko leży w katalogu aplikacji (chyba że wskażesz inny katalog rozmów).
 
 Internet jest potrzebny tylko do pobrania aplikacji, llama.cpp i plików modeli.
@@ -36,15 +36,11 @@ Internet jest potrzebny tylko do pobrania aplikacji, llama.cpp i plików modeli.
    - bez karty graficznej: `llama-…-bin-win-cpu-x64.zip`.
 3. **LocalMost.** Pobierz to repozytorium (przycisk Code → Download ZIP albo `git clone`)
    i rozpakuj, np. do `C:\LocalMost`.
-4. **Pierwsze uruchomienie.** W PowerShell:
-   ```
-   cd C:\LocalMost
-   python uruchom.py
-   ```
-   Aplikacja utworzy plik `ustawienia.json` i otworzy przeglądarkę. Jeśli nie zna jeszcze ścieżki do
-   `llama-server`, pokaże komunikat na stronie.
-5. **Ustawienia.** Zamknij aplikację (Ctrl+C w oknie PowerShell), otwórz `ustawienia.json` w Notatniku
-   i wpisz ścieżki. W JSON zamiast `\` pisz `/` albo `\\`:
+4. **Pierwsze uruchomienie.** Kliknij dwukrotnie plik `Uruchom LocalMost.pyw`. Aplikacja utworzy plik
+   `ustawienia.json` i otworzy przeglądarkę. Jeśli nie zna jeszcze ścieżki do `llama-server`, pokaże
+   komunikat na stronie.
+5. **Ustawienia.** Zamknij aplikację przyciskiem **Zamknij aplikację** na stronie, otwórz
+   `ustawienia.json` w Notatniku i wpisz ścieżki. W JSON zamiast `\` pisz `/` albo `\\`:
    ```json
    {
      "llama_server": "C:/llama/llama-server.exe",
@@ -54,9 +50,19 @@ Internet jest potrzebny tylko do pobrania aplikacji, llama.cpp i plików modeli.
      "port_modelu": 8766
    }
    ```
-   Potem uruchom aplikację ponownie: `python uruchom.py`.
+   Potem uruchom aplikację ponownie dwuklikiem.
 
-Na Linuksie i macOS kroki są takie same; polecenie to `python3 uruchom.py`.
+Na Linuksie i macOS uruchamia się ją poleceniem `python3 uruchom.py`.
+
+## Uruchamianie
+
+- **Dwuklik na `Uruchom LocalMost.pyw`**: aplikacja działa w tle, bez okna konsoli, i otwiera
+  przeglądarkę. Ponowny dwuklik, gdy aplikacja już działa, tylko otwiera ją w przeglądarce.
+  Do tego pliku możesz zrobić skrót na pulpicie. Pliki `.pyw` uruchamia program `pythonw.exe`
+  z folderu instalacji Pythona; jeśli dwuklik otwiera plik w innym programie, ustaw dla plików
+  `.pyw` otwieranie tym programem.
+- **`python uruchom.py`** w PowerShell: to samo, ale z oknem konsoli, w którym widać komunikaty.
+  Przydaje się, gdy coś nie działa.
 
 ## Modele
 
@@ -94,7 +100,12 @@ pojawia się końcówka dziennika `llama-server` z przyczyną.
 
 ## Zamykanie
 
-Ctrl+C w oknie, w którym działa aplikacja. Model jest wtedy zwalniany z pamięci.
+Przycisk **Zamknij aplikację** na dole lewego panelu (albo Ctrl+C w oknie konsoli, jeśli aplikacja
+działa przez `python uruchom.py`). Model jest wtedy zwalniany z pamięci.
+
+Samo zamknięcie karty przeglądarki nie zamyka aplikacji: działa dalej w tle, a załadowany model
+zajmuje pamięć karty graficznej. Wróć do niej dwuklikiem na `Uruchom LocalMost.pyw` i zamknij
+przyciskiem.
 
 ## Rozwiązywanie problemów
 
@@ -103,6 +114,9 @@ Ctrl+C w oknie, w którym działa aplikacja. Model jest wtedy zwalniany z pamię
 - *Aplikacja nie startuje, bo port jest zajęty*: LocalMost działa już w innym oknie albo port zajmuje
   inny program; zmień `port` w `ustawienia.json`.
 - *Pusta lista modeli*: sprawdź `katalog_modeli` w `ustawienia.json`.
+- *Po dwukliku nic się nie dzieje*: komunikaty aplikacji są w `logi/localmost.log`; błąd startu
+  pokazuje się też w okienku. Uruchom `python uruchom.py` w PowerShell, żeby zobaczyć komunikaty
+  na bieżąco.
 
 ## Testy
 

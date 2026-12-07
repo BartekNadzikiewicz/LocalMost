@@ -350,6 +350,32 @@ async function czytajStrumien(strumien, naDelte) {
   }
 }
 
+// ---------- zamykanie aplikacji ----------
+
+let odswiezanie = null;
+
+async function zamknijAplikacje() {
+  if (!confirm("Zamknąć LocalMost? Model zostanie zwolniony z pamięci.")) return;
+  if (generowanie) generowanie.abort();
+  clearInterval(odswiezanie);
+  try {
+    await api("POST", "zamknij", {});
+  } catch (e) {
+    pokazKomunikat("Nie udało się zamknąć aplikacji: " + e.message);
+    odswiezanie = setInterval(odswiezStan, 1500);
+    return;
+  }
+  const koniec = document.createElement("div");
+  koniec.id = "zamknieta";
+  const tytul = document.createElement("h1");
+  tytul.textContent = "LocalMost został zamknięty";
+  const opis = document.createElement("p");
+  opis.textContent = "Model został zwolniony z pamięci. Możesz zamknąć tę kartę.";
+  koniec.append(tytul, opis);
+  document.body.replaceChildren(koniec);
+  document.title = "LocalMost (zamknięty)";
+}
+
 // ---------- start ----------
 
 function start() {
@@ -362,6 +388,7 @@ function start() {
   $("model").onchange = wypelnijLadowanie;
   $("zaladuj").onclick = zaladuj;
   $("zwolnij").onclick = zwolnij;
+  $("zamknij-aplikacje").onclick = zamknijAplikacje;
   for (const pole of POLA_ODPOWIEDZI) $(pole).addEventListener("change", zapiszOdpowiedz);
   $("instrukcja").addEventListener("change", () => {
     if (!rozmowa) return;
@@ -372,7 +399,7 @@ function start() {
   odswiezStan()
     .then(() => Promise.all([wczytajModele(), wczytajOdpowiedz(), wczytajListe()]))
     .catch((e) => pokazKomunikat(e.message));
-  setInterval(odswiezStan, 1500);
+  odswiezanie = setInterval(odswiezStan, 1500);
 }
 
 start();

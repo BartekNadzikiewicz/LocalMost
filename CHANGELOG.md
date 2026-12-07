@@ -3,6 +3,14 @@
 Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracja:
 [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.2.0] - 2026-12-07
+
+### Dodane
+- Start dwuklikiem na `Uruchom LocalMost.pyw`, bez okna konsoli; ponowny dwuklik przy działającej
+  aplikacji tylko otwiera ją w przeglądarce.
+- Przycisk „Zamknij aplikację”: zwalnia model i kończy działanie programu.
+- Dziennik aplikacji `logi/localmost.log`; błąd startu bez okna konsoli pokazuje się w okienku (Windows).
+
 ## [0.1.0] - 2026-12-07
 
 ### Dodane
