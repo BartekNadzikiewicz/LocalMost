@@ -57,6 +57,27 @@
       <label>Typ pamięci kontekstu V
         <select id="kv_cache_v"></select>
       </label>
+      <details>
+        <summary>Więcej ustawień ładowania</summary>
+        <label title="Ile fragmentów tekstu (tokenów) model przetwarza naraz przy czytaniu wiadomości. Więcej: szybciej, ale więcej pamięci.">Rozmiar paczki (batch)
+          <input id="paczka" type="number" min="1" step="256">
+        </label>
+        <label title="Jak llama-server wczytuje plik modelu do pamięci.">Sposób wczytania pliku
+          <select id="wczytywanie"></select>
+        </label>
+        <label title="Tylko modele MoE (np. z A3B w nazwie): wagi ekspertów z tylu pierwszych warstw zostają w RAM i liczy je procesor, reszta idzie na kartę. 0 = wyłączone.">Warstwy MoE na procesorze
+          <input id="moe_na_procesorze" type="number" min="0">
+        </label>
+        <label class="pole-wyboru" title="Gdy kontekst się zapełni, najstarsza część rozmowy jest pomijana i model pisze dalej. Wyłączone: odpowiedź kończy się na końcu kontekstu.">
+          <input id="przesuwanie_kontekstu" type="checkbox"> Przesuwanie kontekstu po zapełnieniu
+        </label>
+        <label title="Ustawienie dla zaawansowanych, do wydłużania kontekstu. 0 = wartość z pliku modelu.">RoPE: częstotliwość bazowa
+          <input id="rope_baza" type="number" min="0" step="any">
+        </label>
+        <label title="Ustawienie dla zaawansowanych, do wydłużania kontekstu. 0 = wartość z pliku modelu.">RoPE: skala
+          <input id="rope_skala" type="number" min="0" step="any">
+        </label>
+      </details>
     </div>
     <div class="przyciski">
       <button type="button" id="zaladuj">Załaduj</button>
@@ -67,14 +88,41 @@
 
   <section>
     <h2>Odpowiedź</h2>
+    <p class="podpowiedz">Osobno dla modelu wybranego wyżej. „od autora” to wartość zalecana w pliku modelu,
+      „zmienione” to Twoja zmiana. Puste pole wraca do wartości zalecanej.</p>
     <div id="pola-odpowiedzi">
-      <label>Temperatura <input id="temperatura" type="number" min="0" max="5" step="0.05"></label>
-      <label>Maks. długość <input id="maks_dlugosc" type="number" min="-1" title="-1 = bez limitu"></label>
-      <label>Top K <input id="top_k" type="number" min="0"></label>
-      <label>Top P <input id="top_p" type="number" min="0" max="1" step="0.01"></label>
-      <label>Min P <input id="min_p" type="number" min="0" max="1" step="0.01"></label>
-      <label>Kara za powtórzenia <input id="kara_powtorzen" type="number" min="0" max="5" step="0.05"></label>
-      <label>Seed <input id="seed" type="number" min="-1" title="-1 = losowy"></label>
+      <label id="pole-rozumowania" title="Jak długo model myśli przed odpowiedzią. Wyższy poziom: dokładniej, ale dłużej i z większą skłonnością do rozważania wszystkiego naraz. Lista pochodzi z szablonu rozmowy w pliku modelu.">Rozumowanie <span class="zrodlo" id="zrodlo-rozumowanie"></span>
+        <select id="rozumowanie"></select></label>
+      <label>Temperatura <span class="zrodlo" id="zrodlo-temperatura"></span>
+        <input id="temperatura" type="number" min="0" max="5" step="0.05"></label>
+      <label title="-1 = bez limitu">Maks. długość <span class="zrodlo" id="zrodlo-maks_dlugosc"></span>
+        <input id="maks_dlugosc" type="number" min="-1"></label>
+      <label>Top K <span class="zrodlo" id="zrodlo-top_k"></span>
+        <input id="top_k" type="number" min="0"></label>
+      <label>Top P <span class="zrodlo" id="zrodlo-top_p"></span>
+        <input id="top_p" type="number" min="0" max="1" step="0.01"></label>
+      <label>Min P <span class="zrodlo" id="zrodlo-min_p"></span>
+        <input id="min_p" type="number" min="0" max="1" step="0.01"></label>
+      <label title="1 = bez kary; więcej = model rzadziej powtarza te same słowa">Kara za powtórzenia <span class="zrodlo" id="zrodlo-kara_powtorzen"></span>
+        <input id="kara_powtorzen" type="number" min="0" max="5" step="0.05"></label>
+      <label title="Ile ostatnich tokenów sprawdza kara za powtórzenia. -1 = cały kontekst, 0 = kara wyłączona.">Zakres kary (tokeny) <span class="zrodlo" id="zrodlo-zakres_kary"></span>
+        <input id="zakres_kary" type="number" min="-1"></label>
+      <label title="0 = wyłączona. Obniża szansę każdego słowa, które już padło w odpowiedzi, niezależnie od tego, ile razy. Część autorów modeli zaleca ją przeciw zapętlaniu (np. 1,5); wysoka wartość może mieszać języki.">Kara za obecność <span class="zrodlo" id="zrodlo-kara_obecnosci"></span>
+        <input id="kara_obecnosci" type="number" min="0" max="2" step="0.1"></label>
+      <label title="-1 = losowy">Seed <span class="zrodlo" id="zrodlo-seed"></span>
+        <input id="seed" type="number" min="-1"></label>
+      <details>
+        <summary>Więcej ustawień odpowiedzi</summary>
+        <label title="XTC (Exclude Top Choices): z takim prawdopodobieństwem odrzuca najbardziej oczywiste słowa, żeby tekst był mniej schematyczny. 0 = wyłączone.">XTC: prawdopodobieństwo <span class="zrodlo" id="zrodlo-xtc_prawdopodobienstwo"></span>
+          <input id="xtc_prawdopodobienstwo" type="number" min="0" max="1" step="0.05"></label>
+        <label title="XTC odrzuca tylko słowa o prawdopodobieństwie wyższym niż ten próg.">XTC: próg <span class="zrodlo" id="zrodlo-xtc_prog"></span>
+          <input id="xtc_prog" type="number" min="0" max="1" step="0.05"></label>
+        <label title="Gdy model napisze jeden z tych tekstów, odpowiedź się kończy.">Teksty zatrzymania (jeden w linii) <span class="zrodlo" id="zrodlo-teksty_stopu"></span>
+          <textarea id="teksty_stopu" rows="2"></textarea></label>
+      </details>
+    </div>
+    <div class="przyciski">
+      <button type="button" id="przywroc-zalecane" title="Usuwa Twoje zmiany ustawień odpowiedzi dla tego modelu">Przywróć zalecane</button>
     </div>
     <p id="blad-odpowiedzi" class="blad" hidden></p>
   </section>
@@ -82,7 +130,7 @@
   <section>
     <h2>Instrukcja systemowa</h2>
     <textarea id="instrukcja" rows="6" placeholder="Np. Pisz po polsku, zwięźle."></textarea>
-    <p class="podpowiedz">Zapisywana w bieżącej rozmowie.</p>
+    <p class="podpowiedz">Zapisywana w bieżącej rozmowie i wpisywana do każdej nowej rozmowy.</p>
   </section>
 </aside>
 </body>

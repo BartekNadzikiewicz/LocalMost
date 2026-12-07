@@ -26,12 +26,19 @@ Internet jest potrzebny tylko do pobrania aplikacji, llama.cpp i plików modeli.
 ## Instalacja na Windows
 
 1. **Python.** Zainstaluj Python ze strony https://www.python.org/downloads/ i w instalatorze zaznacz
-   dodanie Pythona do zmiennej PATH. Sprawdzenie w PowerShell: `python --version`.
-2. **llama.cpp.** Ze strony https://github.com/ggml-org/llama.cpp/releases pobierz paczkę dla
-   Windows i rozpakuj ją do osobnego folderu, np. `C:\llama`:
-   - karta NVIDIA: `llama-…-bin-win-cuda-…-x64.zip` oraz `cudart-llama-bin-win-cuda-…-x64.zip`
-     w tej samej wersji CUDA, rozpakowane do tego samego folderu (gdy wersja 13.x nie startuje,
-     spróbuj 12.x, zgodnej ze starszymi sterownikami);
+   dodanie Pythona do zmiennej PATH. Sprawdzenie w PowerShell: `python --version`. Jeśli Windows nie
+   rozpoznaje polecenia `python`, użyj `py` (instalator dodaje je osobno): `py --version`, `py uruchom.py`.
+2. **llama.cpp.** Paczki dla Windows są na stronie https://github.com/ggml-org/llama.cpp/releases
+   w wydaniach nazwanych literą „b” i numerem (np. `b13044`), w części **Assets**; wydanie oznaczone
+   jako „Latest” może ich nie mieć. Rozpakuj paczkę do osobnego folderu, np. `C:\llama`, tak żeby
+   `llama-server.exe` leżał bezpośrednio w tym folderze:
+   - karta NVIDIA: dwie paczki w tej samej wersji CUDA, np. `llama-b13044-bin-win-cuda-12.4-x64.zip`
+     i `cudart-llama-bin-win-cuda-12.4-x64.zip`. Trzy pliki z drugiej paczki (`cublas64_12.dll`,
+     `cublasLt64_12.dll`, `cudart64_12.dll`) muszą leżeć w tym samym folderze co `llama-server.exe`,
+     a nie w podfolderze: bez nich llama-server nie widzi karty i cały model liczy procesor.
+     Sprawdzenie w PowerShell: `C:\llama\llama-server.exe --list-devices` pokazuje kartę jako `CUDA0`.
+     Wersja CUDA w nazwie paczki nie może być wyższa niż „CUDA Version” w wyniku polecenia
+     `nvidia-smi`; gdy jest, zaktualizuj sterownik karty albo wybierz paczkę ze starszą wersją CUDA;
    - karta AMD albo Intel: `llama-…-bin-win-vulkan-x64.zip`;
    - bez karty graficznej: `llama-…-bin-win-cpu-x64.zip`.
 3. **LocalMost.** Zainstaluj Git for Windows (https://git-scm.com/install/windows), a potem
@@ -95,20 +102,69 @@ Pomijane są pliki `mmproj…` (dodatki do obrazów) i dalsze części modeli po
 - *Typ pamięci kontekstu K i V*: `f16` to pełna jakość; `q8_0` i niższe zmniejszają pamięć kontekstu
   kosztem jakości.
 
-**Ustawienia odpowiedzi** zapisują się od razu po zmianie i działają od następnej wiadomości:
-temperatura (losowość), maksymalna długość odpowiedzi (`-1` bez limitu), Top K, Top P, Min P, kara za
-powtórzenia i seed (`-1` losowy; ta sama wartość daje powtarzalne odpowiedzi).
+Pod **Więcej ustawień ładowania**:
 
-**Instrukcja systemowa** to stałe polecenie dla modelu, zapisywane w bieżącej rozmowie.
+- *Rozmiar paczki (batch)*: ile fragmentów tekstu model przetwarza naraz przy czytaniu wiadomości
+  (domyślnie 2048). Mniejsza wartość zajmuje mniej pamięci, ale wolniej czyta długie wiadomości.
+- *Sposób wczytania pliku*: `automatycznie` (zwykle mapowanie pliku), mapowanie pliku (`mmap`),
+  zwykłe wczytanie bez mapowania, trzymanie w RAM (`mlock`, system nie przenosi modelu na dysk)
+  albo mapowanie i trzymanie w RAM.
+- *Warstwy MoE na procesorze*: tylko dla modeli MoE (Mixture of Experts, np. z „A3B” w nazwie). Wagi
+  ekspertów z tylu pierwszych warstw zostają w RAM i liczy je procesor, a reszta modelu idzie na kartę.
+  Pozwala uruchomić model większy niż pamięć karty. `0` wyłącza.
+- *Przesuwanie kontekstu po zapełnieniu*: gdy rozmowa wypełni cały kontekst, najstarsza część jest
+  pomijana i model pisze dalej. Wyłączone: odpowiedź kończy się na końcu kontekstu.
+- *RoPE: częstotliwość bazowa i skala*: dla zaawansowanych, do wydłużania kontekstu ponad ten, z którym
+  model był trenowany; `0` oznacza wartość z pliku modelu.
+
+**Ustawienia odpowiedzi** są osobne dla każdego modelu, zapisują się od razu po zmianie i działają od
+następnej wiadomości. Wartość pola pochodzi z jednego z trzech miejsc, od najważniejszego:
+
+1. Twoja zmiana (przy polu napis „zmienione”);
+2. wartość zalecana przez autora modelu, zapisana w pliku modelu (napis „od autora”); nie każdy model
+   ją ma;
+3. wartość domyślna LocalMost (bez napisu). Wyjątek: gdy autor zapisał w pliku modelu zalecenia, ale bez
+   kary za powtórzenia, kara jest wyłączona (`1`), bo tacy autorzy zwykle zakładają ją wyłączoną.
+
+Puste pole usuwa Twoją zmianę tego pola, a przycisk **Przywróć zalecane** usuwa wszystkie Twoje zmiany
+dla wybranego modelu.
+
+- *Rozumowanie*: tylko dla modeli, które myślą przed odpowiedzią (np. Qwen3), jeśli szablon rozmowy
+  w pliku modelu na to pozwala; dla innych modeli pola nie ma. *Jak ustawia model* nie zmienia niczego
+  (w nawiasie poziom, który model wybiera sam). Niższy poziom, np. `low`, to krótsze myślenie i szybsza
+  odpowiedź; najwyższy poziom każe modelowi sprawdzać wiele możliwości, przez co potrafi wyliczać
+  przykłady bez końca. *Wyłączone* to odpowiedź bez myślenia. Lista poziomów pochodzi z pliku modelu.
+- *Temperatura*: losowość odpowiedzi; mniej to odpowiedzi bardziej przewidywalne.
+- *Maks. długość*: najwięcej fragmentów tekstu (tokenów) w jednej odpowiedzi; `-1` bez limitu.
+- *Top K, Top P, Min P*: ograniczają, spośród ilu najbardziej prawdopodobnych słów model wybiera.
+- *Kara za powtórzenia*: `1` wyłącza; więcej sprawia, że model rzadziej powtarza słowa z ostatniego
+  fragmentu tekstu (domyślnie `1.1`). Wysokie wartości, np. `1.4`, karzą też przecinki i częste słowa,
+  przez co tekst się psuje.
+- *Zakres kary*: ile ostatnich tokenów sprawdza kara za powtórzenia (`-1` cały kontekst). Przy
+  domyślnych `64` kara nie widzi powtórzonej dłuższej linijki ani akapitu.
+- *Kara za obecność*: `0` wyłącza; obniża szansę każdego słowa, które już padło w odpowiedzi, bez względu
+  na to, jak dawno. Część autorów zaleca ją przeciw zapętlaniu (np. Qwen: do `1.5`); wysoka wartość
+  może mieszać języki.
+- *Seed*: `-1` losowy; ta sama wartość daje powtarzalne odpowiedzi.
+
+Pod **Więcej ustawień odpowiedzi**: *XTC* (z podanym prawdopodobieństwem odrzuca najbardziej oczywiste
+słowa powyżej progu, żeby tekst był mniej schematyczny; `0` wyłącza) i *Teksty zatrzymania* (jeden
+w linii; gdy model napisze taki tekst, odpowiedź się kończy).
+
+**Instrukcja systemowa** to stałe polecenie dla modelu. Zapisuje się w bieżącej rozmowie i jest
+zapamiętywana: każda nowa rozmowa zaczyna się od ostatnio wpisanej instrukcji. Stare rozmowy zachowują
+swoją.
 
 Gdy model się nie załaduje (np. za dużo warstw albo za długi kontekst na pamięć karty), pod przyciskami
 pojawia się końcówka dziennika `llama-server` z przyczyną.
 
 ## Aktualizacja
 
-Zamknij LocalMost i kliknij dwukrotnie `Aktualizuj.bat`. Otworzy się okno, które pobierze nową
+Zamknij LocalMost i kliknij dwukrotnie `Aktualizuj.pyw`. Otworzy się okno, które pobierze nową
 wersję z GitHuba (`git pull`) i pokaże, z jakiej wersji na jaką nastąpiła zmiana; zmiany opisuje
-`CHANGELOG.md`. To jedyne działanie aplikacji, które łączy się z internetem, i dzieje się tylko po
+`CHANGELOG.md`. `Aktualizuj.pyw` uruchamia ten sam Python co `Uruchom LocalMost.pyw`, więc Python
+nie musi być w zmiennej PATH. `Aktualizuj.bat` robi to samo, ale wymaga polecenia `py` albo `python`.
+To jedyne działanie aplikacji, które łączy się z internetem, i dzieje się tylko po
 dwukliku.
 
 Rozmowy, ustawienia i dzienniki nie należą do repozytorium (są w `.gitignore`), więc aktualizacja
@@ -134,6 +190,16 @@ przyciskiem.
 - *Aplikacja nie startuje, bo port jest zajęty*: LocalMost działa już w innym oknie albo port zajmuje
   inny program; zmień `port` w `ustawienia.json`.
 - *Pusta lista modeli*: sprawdź `katalog_modeli` w `ustawienia.json`.
+- *Model ładuje się do RAM zamiast na kartę*: `llama-server.exe --list-devices` nie pokazuje karty.
+  Najczęściej brakuje trzech plików z paczki `cudart` w folderze `llama-server.exe` (krok 2 instalacji).
+- *Model pisze w kółko to samo albo wylicza bez końca*: kliknij **Przywróć zalecane**, żeby wrócić do
+  ustawień autora modelu, i sprawdź na stronie modelu (Hugging Face) zalecaną temperaturę, Top K,
+  Top P i Min P. Model, który myśli przed odpowiedzią, ustaw na niższy poziom *Rozumowania*, np. `low`.
+  Jeśli to nie wystarczy, ustaw *Karę za obecność*, np. `1.0`–`1.5`. Nie podnoś kary za powtórzenia
+  powyżej ok. `1.15`: wysoka kara psuje tekst, a dłuższych powtórzeń i tak nie widzi.
+- *„python is not recognized…” („nie rozpoznano…”)*: Python nie jest w zmiennej PATH. Zamiast `python`
+  wpisuj `py`, np. `py uruchom.py`, albo zainstaluj Python ponownie z zaznaczonym dodaniem do PATH.
+  Do aktualizacji użyj `Aktualizuj.pyw`, który PATH nie potrzebuje.
 - *Po dwukliku nic się nie dzieje*: komunikaty aplikacji są w `logi/localmost.log`; błąd startu
   pokazuje się też w okienku. Uruchom `python uruchom.py` w PowerShell, żeby zobaczyć komunikaty
   na bieżąco.

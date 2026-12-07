@@ -105,5 +105,44 @@ class TestAktualizacja(unittest.TestCase):
         self.assertIn("zmieniony", self.tekst())
 
 
+class TestDwuklik(unittest.TestCase):
+    """Aktualizuj.pyw: Python z dwukliku (pythonw), bez zmiennej PATH."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_nowe_okno_konsoli_przez_python_obok_pythonw(self):
+        (self.d / "python.exe").write_bytes(b"")
+        with mock.patch.object(aktualizacja, "_windows", return_value=True), \
+                mock.patch.object(aktualizacja.sys, "executable", str(self.d / "pythonw.exe")), \
+                mock.patch.object(aktualizacja.subprocess, "Popen") as popen, \
+                mock.patch.object(aktualizacja, "aktualizuj") as wlasciwa:
+            self.assertEqual(aktualizacja.z_dwukliku(Path("C:/LocalMost")), 0)
+        argumenty, opcje = popen.call_args
+        self.assertEqual(argumenty[0], [str(self.d / "python.exe"),
+                                        str(Path("C:/LocalMost") / "aktualizuj.py"), "--czekaj"])
+        self.assertEqual(opcje["creationflags"], getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10))
+        wlasciwa.assert_not_called()
+
+    def test_bez_python_exe_wynik_w_okienku(self):
+        with mock.patch.object(aktualizacja, "_windows", return_value=True), \
+                mock.patch.object(aktualizacja.sys, "executable", str(self.d / "pythonw.exe")), \
+                mock.patch.object(aktualizacja.subprocess, "Popen") as popen, \
+                mock.patch.object(aktualizacja, "aktualizuj",
+                                  side_effect=lambda k, pisz: pisz("Masz najnowszą wersję (0.6.0).") or 0), \
+                mock.patch.object(aktualizacja, "_okno") as okno:
+            self.assertEqual(aktualizacja.z_dwukliku(self.d), 0)
+        popen.assert_not_called()
+        okno.assert_called_once_with("Masz najnowszą wersję (0.6.0).", blad=False)
+
+    def test_plik_do_dwukliku_wywoluje_aktualizacje(self):
+        tekst = (Path(__file__).parent.parent / "Aktualizuj.pyw").read_text(encoding="utf-8")
+        self.assertIn("z_dwukliku(Path(__file__).resolve().parent)", tekst)
+
+
 if __name__ == "__main__":
     unittest.main()

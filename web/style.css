@@ -73,8 +73,14 @@ input, select, textarea {
 }
 textarea { resize: vertical; }
 
+[hidden] { display: none !important; }
 label { display: block; font-size: 0.85rem; color: var(--szary); margin-bottom: 8px; }
 label input, label select { margin-top: 2px; color: var(--tekst); }
+label textarea { margin-top: 2px; color: var(--tekst); }
+label.pole-wyboru input { width: auto; margin: 0 6px 0 0; vertical-align: middle; }
+.zrodlo { font-size: 0.75rem; color: var(--akcent); }
+#panel-ustawien details { margin: 4px 0 10px; }
+#panel-ustawien summary { cursor: pointer; font-size: 0.85rem; color: var(--szary); margin-bottom: 8px; }
 
 #nowa-rozmowa { width: 100%; margin-bottom: 10px; }
 
@@ -148,7 +154,7 @@ main {
 .stan { font-size: 0.85rem; color: var(--szary); }
 .stan.gotowy { color: #2e7d32; }
 .stan.blad, .blad { color: var(--blad); }
-.podpowiedz { font-size: 0.8rem; color: var(--szary); margin: 4px 0 0; }
+.podpowiedz { font-size: 0.8rem; color: var(--szary); margin: 4px 0 8px; }
 
 #blad-modelu {
   white-space: pre-wrap;

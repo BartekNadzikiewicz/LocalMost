@@ -3,12 +3,13 @@
 Dwa pliki w katalogu aplikacji:
 - ustawienia.json: edytowany ręcznie (ścieżka do llama-server, katalog modeli, porty).
   Celowo nie da się go zmienić przez stronę, bo wskazuje program, który aplikacja uruchamia.
-- ustawienia_modeli.json: zapisywany przez aplikację (ustawienia ładowania każdego modelu
-  i ustawienia odpowiedzi).
+- ustawienia_modeli.json: zapisywany przez aplikację (ustawienia ładowania i odpowiedzi każdego
+  modelu, instrukcja systemowa dla nowych rozmów).
 """
 
 import json
 import os
+import re
 import shutil
 import threading
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ PLIK_USTAWIEN = "ustawienia.json"
 PLIK_USTAWIEN_MODELI = "ustawienia_modeli.json"
 
 TYPY_KV_CACHE = ("f32", "f16", "bf16", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1")
+TRYBY_WCZYTYWANIA = ("auto", "mmap", "none", "mlock", "mmap+mlock")
 
 DOMYSLNE_LADOWANIE = {
     "warstwy_gpu": "auto",
@@ -26,6 +28,14 @@ DOMYSLNE_LADOWANIE = {
     "flash_attention": "auto",
     "kv_cache_k": "f16",
     "kv_cache_v": "f16",
+    # Poniższe mają wartości domyślne llama-server i trafiają do argumentów tylko po zmianie,
+    # więc starsze wydania llama-server bez tych opcji nadal działają.
+    "paczka": 2048,
+    "wczytywanie": "auto",
+    "moe_na_procesorze": 0,
+    "przesuwanie_kontekstu": False,
+    "rope_baza": 0.0,
+    "rope_skala": 0.0,
 }
 
 DOMYSLNA_ODPOWIEDZ = {
@@ -34,9 +44,28 @@ DOMYSLNA_ODPOWIEDZ = {
     "top_k": 40,
     "top_p": 0.95,
     "min_p": 0.05,
-    "kara_powtorzen": 1.0,
+    "kara_powtorzen": 1.1,
+    "zakres_kary": 64,
+    "kara_obecnosci": 0.0,
+    "xtc_prawdopodobienstwo": 0.0,
+    "xtc_prog": 0.1,
+    "teksty_stopu": [],
     "seed": -1,
+    # "" = jak w szablonie rozmowy modelu, "wylaczone" = bez rozumowania, inaczej poziom rozumowania
+    "rozumowanie": "",
 }
+ROZUMOWANIE_WYLACZONE = "wylaczone"
+# Autorzy, którzy zapisują zalecenia w pliku modelu, zwykle zakładają karę wyłączoną (1.0);
+# wtedy domyślne 1.1 aplikacji nie jest dokładane.
+KARA_DLA_MODELU_Z_ZALECENIAMI = 1.0
+
+# Format pliku ustawień modeli z wersji 0.3: zapisywany dalej obok nowego, żeby starsza wersja
+# aplikacji odczytała plik.
+POLA_LADOWANIA_0_3 = ("warstwy_gpu", "kontekst", "watki", "flash_attention", "kv_cache_k", "kv_cache_v")
+ODPOWIEDZ_0_3 = {"temperatura": 0.8, "maks_dlugosc": -1, "top_k": 40, "top_p": 0.95, "min_p": 0.05,
+                 "kara_powtorzen": 1.0, "seed": -1}
+MAKS_TEKSTOW_STOPU = 16
+MAKS_INSTRUKCJA = 1_000_000
 
 
 class BladUstawien(ValueError):
@@ -64,6 +93,27 @@ def _liczba(nazwa, wartosc, minimum, maksimum):
     if not minimum <= wartosc <= maksimum:
         raise BladUstawien(f"{nazwa}: wartość spoza zakresu {minimum}..{maksimum}")
     return float(wartosc)
+
+
+def _tak_nie(nazwa, wartosc):
+    if not isinstance(wartosc, bool):
+        raise BladUstawien(f"{nazwa}: oczekiwane true albo false")
+    return wartosc
+
+
+def _teksty(nazwa, wartosc):
+    if not isinstance(wartosc, list) or len(wartosc) > MAKS_TEKSTOW_STOPU:
+        raise BladUstawien(f"{nazwa}: oczekiwana lista najwyżej {MAKS_TEKSTOW_STOPU} tekstów")
+    for t in wartosc:
+        if not isinstance(t, str) or not t or len(t) > 500:
+            raise BladUstawien(f"{nazwa}: każdy tekst od 1 do 500 znaków")
+    return list(wartosc)
+
+
+def _rozumowanie(nazwa, wartosc):
+    if not isinstance(wartosc, str) or not (wartosc == "" or re.fullmatch(r"[a-z][a-z0-9_-]{0,19}", wartosc)):
+        raise BladUstawien(f"{nazwa}: oczekiwana nazwa poziomu rozumowania")
+    return wartosc
 
 
 def _wybor(nazwa, wartosc, dozwolone):
@@ -97,6 +147,12 @@ def sprawdz_ladowanie(dane):
         "flash_attention": _wybor("flash_attention", u["flash_attention"], ("auto", "on", "off")),
         "kv_cache_k": _wybor("kv_cache_k", u["kv_cache_k"], TYPY_KV_CACHE),
         "kv_cache_v": _wybor("kv_cache_v", u["kv_cache_v"], TYPY_KV_CACHE),
+        "paczka": _liczba_calkowita("paczka", u["paczka"], 1, 1_000_000),
+        "wczytywanie": _wybor("wczytywanie", u["wczytywanie"], TRYBY_WCZYTYWANIA),
+        "moe_na_procesorze": _liczba_calkowita("moe_na_procesorze", u["moe_na_procesorze"], 0, 10000),
+        "przesuwanie_kontekstu": _tak_nie("przesuwanie_kontekstu", u["przesuwanie_kontekstu"]),
+        "rope_baza": _liczba("rope_baza", u["rope_baza"], 0, 1e9),
+        "rope_skala": _liczba("rope_skala", u["rope_skala"], 0, 1000),
     }
 
 
@@ -113,12 +169,60 @@ def sprawdz_odpowiedz(dane):
         "top_p": _liczba("top_p", u["top_p"], 0, 1),
         "min_p": _liczba("min_p", u["min_p"], 0, 1),
         "kara_powtorzen": _liczba("kara_powtorzen", u["kara_powtorzen"], 0, 5),
+        "zakres_kary": _liczba_calkowita("zakres_kary", u["zakres_kary"], -1, 10_000_000),
+        "kara_obecnosci": _liczba("kara_obecnosci", u["kara_obecnosci"], 0, 2),
+        "xtc_prawdopodobienstwo": _liczba("xtc_prawdopodobienstwo", u["xtc_prawdopodobienstwo"], 0, 1),
+        "xtc_prog": _liczba("xtc_prog", u["xtc_prog"], 0, 1),
+        "teksty_stopu": _teksty("teksty_stopu", u["teksty_stopu"]),
         "seed": _liczba_calkowita("seed", u["seed"], -1, 2**32 - 1),
+        "rozumowanie": _rozumowanie("rozumowanie", u["rozumowanie"]),
     }
+
+
+def sprawdz_nadpisania(dane):
+    """Sprawdza wybrane pola ustawień odpowiedzi (te zmienione przez użytkownika); zwraca tylko je."""
+    if not isinstance(dane, dict):
+        raise BladUstawien("oczekiwany obiekt z ustawieniami")
+    pelne = sprawdz_odpowiedz({**DOMYSLNA_ODPOWIEDZ, **dane})
+    return {pole: pelne[pole] for pole in dane}
+
+
+def domyslna_odpowiedz(zalecenia):
+    """Wartości domyślne aplikacji dla modelu, zanim dojdą zalecenia z pliku i zmiany użytkownika."""
+    domyslne = dict(DOMYSLNA_ODPOWIEDZ)
+    if zalecenia:
+        domyslne["kara_powtorzen"] = KARA_DLA_MODELU_Z_ZALECENIAMI
+    return domyslne
+
+
+def odpowiedz_modelu(nadpisania, zalecenia):
+    """Ustawienia odpowiedzi dla modelu i skąd pochodzi każde pole: zmiana użytkownika
+    ("twoje"), zalecenie z pliku modelu ("model") albo wartość domyślna aplikacji ("aplikacja")."""
+    wartosci = {**domyslna_odpowiedz(zalecenia), **zalecenia, **nadpisania}
+    zrodla = {pole: "twoje" if pole in nadpisania else "model" if pole in zalecenia else "aplikacja"
+              for pole in DOMYSLNA_ODPOWIEDZ}
+    return wartosci, zrodla
+
+
+def _liczba_tekstem(w):
+    return f"{w:g}"
 
 
 def argumenty_llama_server(sciezka_modelu, ladowanie, port):
     """Argumenty dla llama-server (bez nazwy programu). Serwer słucha tylko na 127.0.0.1."""
+    dodatkowe = []
+    if ladowanie["paczka"] != DOMYSLNE_LADOWANIE["paczka"]:
+        dodatkowe += ["-b", str(ladowanie["paczka"])]
+    if ladowanie["wczytywanie"] != "auto":
+        dodatkowe += ["-lm", ladowanie["wczytywanie"]]
+    if ladowanie["moe_na_procesorze"] > 0:
+        dodatkowe += ["--n-cpu-moe", str(ladowanie["moe_na_procesorze"])]
+    if ladowanie["przesuwanie_kontekstu"]:
+        dodatkowe += ["--context-shift"]
+    if ladowanie["rope_baza"] > 0:
+        dodatkowe += ["--rope-freq-base", _liczba_tekstem(ladowanie["rope_baza"])]
+    if ladowanie["rope_skala"] > 0:
+        dodatkowe += ["--rope-freq-scale", _liczba_tekstem(ladowanie["rope_skala"])]
     return [
         "-m", str(sciezka_modelu),
         "--host", "127.0.0.1",
@@ -130,6 +234,7 @@ def argumenty_llama_server(sciezka_modelu, ladowanie, port):
         "-fa", ladowanie["flash_attention"],
         "-ctk", ladowanie["kv_cache_k"],
         "-ctv", ladowanie["kv_cache_v"],
+        *dodatkowe,
     ]
 
 
@@ -141,11 +246,22 @@ def parametry_zapytania(odpowiedz):
         "top_p": odpowiedz["top_p"],
         "min_p": odpowiedz["min_p"],
         "repeat_penalty": odpowiedz["kara_powtorzen"],
+        "repeat_last_n": odpowiedz["zakres_kary"],
+        "presence_penalty": odpowiedz["kara_obecnosci"],
+        "xtc_probability": odpowiedz["xtc_prawdopodobienstwo"],
+        "xtc_threshold": odpowiedz["xtc_prog"],
     }
+    if odpowiedz["teksty_stopu"]:
+        p["stop"] = list(odpowiedz["teksty_stopu"])
     if odpowiedz["maks_dlugosc"] != -1:
         p["max_tokens"] = odpowiedz["maks_dlugosc"]
     if odpowiedz["seed"] != -1:
         p["seed"] = odpowiedz["seed"]
+    # przekazywane do szablonu rozmowy modelu (enable_thinking, reasoning_effort)
+    if odpowiedz["rozumowanie"] == ROZUMOWANIE_WYLACZONE:
+        p["chat_template_kwargs"] = {"enable_thinking": False}
+    elif odpowiedz["rozumowanie"]:
+        p["chat_template_kwargs"] = {"reasoning_effort": odpowiedz["rozumowanie"]}
     return p
 
 
@@ -217,12 +333,16 @@ def zapisz_json_atomowo(plik, dane):
 
 
 class UstawieniaModeli:
-    """Ustawienia zapisywane przez aplikację. Uszkodzony plik jest odkładany obok, nie blokuje startu."""
+    """Ustawienia zapisywane przez aplikację. Uszkodzony plik jest odkładany obok, nie blokuje startu.
+
+    W pliku: "profile" (dla każdego modelu ustawienia ładowania i zmienione przez użytkownika
+    ustawienia odpowiedzi), "instrukcja_domyslna" oraz "modele" i "odpowiedz" w formacie wersji 0.3.
+    """
 
     def __init__(self, plik):
         self._plik = plik
         self._blokada = threading.Lock()
-        self._dane = {"modele": {}, "odpowiedz": dict(DOMYSLNA_ODPOWIEDZ)}
+        self._dane = {"profile": {}, "instrukcja_domyslna": ""}
         if plik.exists():
             try:
                 self._dane = self._wczytaj(json.loads(plik.read_text(encoding="utf-8")))
@@ -231,29 +351,71 @@ class UstawieniaModeli:
 
     @staticmethod
     def _wczytaj(surowe):
-        modele = {}
-        for model, ladowanie in surowe.get("modele", {}).items():
-            modele[str(model)] = sprawdz_ladowanie(ladowanie)
-        return {"modele": modele, "odpowiedz": sprawdz_odpowiedz(surowe.get("odpowiedz", {}))}
+        profile = {}
+        if "profile" in surowe:
+            for model, p in surowe["profile"].items():
+                profile[str(model)] = {"ladowanie": sprawdz_ladowanie(p.get("ladowanie", {})),
+                                       "odpowiedz": sprawdz_nadpisania(p.get("odpowiedz", {}))}
+        else:
+            # plik z wersji 0.3: wspólne ustawienia odpowiedzi; zmienione pola przechodzą do modeli
+            wspolne = sprawdz_nadpisania(surowe.get("odpowiedz", {}))
+            zmienione = {k: v for k, v in wspolne.items() if ODPOWIEDZ_0_3.get(k) != v}
+            for model, ladowanie in surowe.get("modele", {}).items():
+                profile[str(model)] = {"ladowanie": sprawdz_ladowanie(ladowanie),
+                                       "odpowiedz": dict(zmienione)}
+        instrukcja = surowe.get("instrukcja_domyslna", "")
+        if not isinstance(instrukcja, str) or len(instrukcja) > MAKS_INSTRUKCJA:
+            raise BladUstawien("instrukcja_domyslna: oczekiwany tekst")
+        return {"profile": profile, "instrukcja_domyslna": instrukcja}
+
+    def _zapisz(self):
+        profile = self._dane["profile"]
+        zgodne_0_3 = {m: {k: p["ladowanie"][k] for k in POLA_LADOWANIA_0_3} for m, p in profile.items()}
+        zapisz_json_atomowo(self._plik, {**self._dane, "modele": zgodne_0_3,
+                                         "odpowiedz": dict(ODPOWIEDZ_0_3)})
+
+    def _profil(self, model):
+        return self._dane["profile"].setdefault(
+            model, {"ladowanie": dict(DOMYSLNE_LADOWANIE), "odpowiedz": {}})
 
     def ladowanie(self, model):
         with self._blokada:
-            return dict(self._dane["modele"].get(model, DOMYSLNE_LADOWANIE))
+            p = self._dane["profile"].get(model)
+            return dict(p["ladowanie"] if p else DOMYSLNE_LADOWANIE)
 
-    def wszystkie_ladowania(self):
+    def nadpisania(self, model):
         with self._blokada:
-            return {m: dict(u) for m, u in self._dane["modele"].items()}
+            p = self._dane["profile"].get(model)
+            return dict(p["odpowiedz"]) if p else {}
 
-    def odpowiedz(self):
+    def instrukcja_domyslna(self):
         with self._blokada:
-            return dict(self._dane["odpowiedz"])
+            return self._dane["instrukcja_domyslna"]
 
     def ustaw_ladowanie(self, model, ladowanie):
         with self._blokada:
-            self._dane["modele"][model] = dict(ladowanie)
-            zapisz_json_atomowo(self._plik, self._dane)
+            self._profil(model)["ladowanie"] = dict(ladowanie)
+            self._zapisz()
 
-    def ustaw_odpowiedz(self, odpowiedz):
+    def zmien_nadpisania(self, model, zmiany):
+        """Zmienia tylko podane pola; None usuwa zmianę pola (wraca wartość zalecana)."""
+        if not isinstance(zmiany, dict):
+            raise BladUstawien("oczekiwany obiekt ze zmianami")
+        nieznane = set(zmiany) - set(DOMYSLNA_ODPOWIEDZ)
+        if nieznane:
+            raise BladUstawien(f"nieznane ustawienia: {', '.join(sorted(nieznane))}")
+        nowe = sprawdz_nadpisania({k: v for k, v in zmiany.items() if v is not None})
         with self._blokada:
-            self._dane["odpowiedz"] = dict(odpowiedz)
-            zapisz_json_atomowo(self._plik, self._dane)
+            odpowiedz = self._profil(model)["odpowiedz"]
+            for pole, w in zmiany.items():
+                if w is None:
+                    odpowiedz.pop(pole, None)
+            odpowiedz.update(nowe)
+            self._zapisz()
+
+    def ustaw_instrukcje_domyslna(self, tekst):
+        if not isinstance(tekst, str) or len(tekst) > MAKS_INSTRUKCJA:
+            raise BladUstawien("instrukcja: oczekiwany tekst")
+        with self._blokada:
+            self._dane["instrukcja_domyslna"] = tekst
+            self._zapisz()

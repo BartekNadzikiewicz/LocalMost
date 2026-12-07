@@ -11,9 +11,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import WERSJA, konfiguracja, modele
+from . import WERSJA, gguf, konfiguracja, modele
 from .konfiguracja import BladUstawien
 from .rozmowy import BladRozmowy, Rozmowy
 from .serwer_modelu import SerwerModelu
@@ -174,18 +174,38 @@ class Obsluga(BaseHTTPRequestHandler):
                 m["ladowanie"] = a.ustawienia_modeli.ladowanie(m["id"])
             return self._json(200, {"modele": lista,
                                     "domyslne": konfiguracja.DOMYSLNE_LADOWANIE,
-                                    "typy_kv_cache": konfiguracja.TYPY_KV_CACHE})
+                                    "typy_kv_cache": konfiguracja.TYPY_KV_CACHE,
+                                    "tryby_wczytywania": konfiguracja.TRYBY_WCZYTYWANIA})
         if (metoda, sciezka) == ("POST", "model/zaladuj"):
             return self._zaladuj(dane)
         if (metoda, sciezka) == ("POST", "model/zwolnij"):
             a.serwer_modelu.zwolnij()
             return self._json(200, a.serwer_modelu.stan())
         if sciezka == "odpowiedz":
+            if metoda == "GET":
+                model = parse_qs(urlsplit(self.path).query).get("model", [""])[0]
+                return self._json(200, self._odpowiedz_dla(model))
             if metoda == "PUT":
-                a.ustawienia_modeli.ustaw_odpowiedz(konfiguracja.sprawdz_odpowiedz(dane))
+                if not isinstance(dane, dict):
+                    raise BladZapytania(400, "Oczekiwano obiektu.")
+                model = dane.get("model")
+                sciezka = self._sciezka_modelu(model)
+                zmiany = dane.get("zmiany")
+                if isinstance(zmiany, dict) and isinstance(zmiany.get("rozumowanie"), str) \
+                        and not gguf.dozwolone_rozumowanie(zmiany["rozumowanie"], gguf.rozumowanie(sciezka)):
+                    raise BladZapytania(400, "Szablon rozmowy tego modelu nie obsługuje takiego "
+                                             "ustawienia rozumowania.")
+                a.ustawienia_modeli.zmien_nadpisania(model, zmiany)
+                return self._json(200, self._odpowiedz_dla(model))
+            raise BladZapytania(405, "Niedozwolona metoda.")
+        if sciezka == "instrukcja":
+            if metoda == "PUT":
+                if not isinstance(dane, dict):
+                    raise BladZapytania(400, "Oczekiwano obiektu.")
+                a.ustawienia_modeli.ustaw_instrukcje_domyslna(dane.get("tresc"))
             elif metoda != "GET":
                 raise BladZapytania(405, "Niedozwolona metoda.")
-            return self._json(200, a.ustawienia_modeli.odpowiedz())
+            return self._json(200, {"tresc": a.ustawienia_modeli.instrukcja_domyslna()})
         if (metoda, sciezka) == ("POST", "czat"):
             return self._czat(dane)
         if (metoda, sciezka) == ("POST", "zamknij"):
@@ -202,6 +222,26 @@ class Obsluga(BaseHTTPRequestHandler):
             return self._rozmowa(metoda, sciezka[len("rozmowy/"):], dane)
         raise BladZapytania(404, "Nie ma takiej funkcji.")
 
+    def _sciezka_modelu(self, model):
+        sciezka = modele.sciezka(self.aplikacja.ustawienia.katalog_modeli, model) \
+            if isinstance(model, str) else None
+        if sciezka is None:
+            raise BladZapytania(400, "Nie ma takiego modelu w katalogu modeli.")
+        return sciezka
+
+    def _odpowiedz_dla(self, model):
+        """Ustawienia odpowiedzi modelu: zmiany użytkownika, zalecenia z pliku, wartości domyślne."""
+        sciezka = self._sciezka_modelu(model)
+        zalecenia = gguf.zalecenia(sciezka)
+        rozumowanie = gguf.rozumowanie(sciezka)
+        nadpisania = self.aplikacja.ustawienia_modeli.nadpisania(model)
+        wartosci, zrodla = konfiguracja.odpowiedz_modelu(nadpisania, zalecenia)
+        if not gguf.dozwolone_rozumowanie(wartosci["rozumowanie"], rozumowanie):
+            # np. plik modelu podmieniony na wersję z innym szablonem
+            wartosci["rozumowanie"] = ""
+        return {"model": model, "wartosci": wartosci, "zrodla": zrodla, "zalecenia": zalecenia,
+                "rozumowanie": rozumowanie, "domyslne": konfiguracja.domyslna_odpowiedz(zalecenia)}
+
     def _zaladuj(self, dane):
         a = self.aplikacja
         if not isinstance(dane, dict):
@@ -210,10 +250,7 @@ class Obsluga(BaseHTTPRequestHandler):
         if problem:
             raise BladZapytania(409, problem)
         model = dane.get("model")
-        sciezka = modele.sciezka(a.ustawienia.katalog_modeli, model) if isinstance(model, str) \
-            else None
-        if sciezka is None:
-            raise BladZapytania(400, "Nie ma takiego modelu w katalogu modeli.")
+        sciezka = self._sciezka_modelu(model)
         ladowanie = konfiguracja.sprawdz_ladowanie(dane.get("ladowanie", {}))
         a.ustawienia_modeli.ustaw_ladowanie(model, ladowanie)
         a.serwer_modelu.zaladuj(a.polecenie_llama, sciezka, model, ladowanie)
@@ -238,7 +275,8 @@ class Obsluga(BaseHTTPRequestHandler):
 
     def _czat(self, dane):
         a = self.aplikacja
-        if a.serwer_modelu.stan()["stan"] != "gotowy":
+        stan = a.serwer_modelu.stan()
+        if stan["stan"] != "gotowy":
             raise BladZapytania(409, "Najpierw załaduj model.")
         if not isinstance(dane, dict):
             raise BladZapytania(400, "Oczekiwano obiektu.")
@@ -252,8 +290,9 @@ class Obsluga(BaseHTTPRequestHandler):
                     or not isinstance(w.get("tresc"), str):
                 raise BladZapytania(400, "Wiadomość: rola user albo assistant i tekst.")
             messages.append({"role": ROLE[w["rola"]], "content": w["tresc"]})
+        odpowiedz = self._odpowiedz_dla(stan["model"])["wartosci"]
         zapytanie = {"messages": messages, "stream": True,
-                     **konfiguracja.parametry_zapytania(a.ustawienia_modeli.odpowiedz())}
+                     **konfiguracja.parametry_zapytania(odpowiedz)}
         self._przekaz_strumien(json.dumps(zapytanie).encode("utf-8"))
 
     def _przekaz_strumien(self, tresc):

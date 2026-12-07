@@ -1,14 +1,36 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const POLA_LADOWANIA = ["warstwy_gpu", "kontekst", "watki", "flash_attention", "kv_cache_k", "kv_cache_v"];
-const POLA_ODPOWIEDZI = ["temperatura", "maks_dlugosc", "top_k", "top_p", "min_p", "kara_powtorzen", "seed"];
-const LICZBY_LADOWANIA = ["kontekst", "watki"];
+const POLA_LADOWANIA = ["warstwy_gpu", "kontekst", "watki", "flash_attention", "kv_cache_k", "kv_cache_v",
+  "paczka", "wczytywanie", "moe_na_procesorze", "przesuwanie_kontekstu", "rope_baza", "rope_skala"];
+const LICZBY_LADOWANIA = ["kontekst", "watki", "paczka", "moe_na_procesorze", "rope_baza", "rope_skala"];
+const POLA_ODPOWIEDZI = ["rozumowanie", "temperatura", "maks_dlugosc", "top_k", "top_p", "min_p",
+  "kara_powtorzen", "zakres_kary", "kara_obecnosci", "seed", "xtc_prawdopodobienstwo", "xtc_prog",
+  "teksty_stopu"];
+const OPISY_POZIOMOW = {
+  minimal: "minimal (najkrótsze)",
+  low: "low (krótkie)",
+  medium: "medium (średnie)",
+  high: "high (długie)",
+  xhigh: "xhigh (bardzo długie)",
+  max: "max (najdłuższe)",
+};
+const OPISY_WCZYTYWANIA = {
+  auto: "automatycznie",
+  mmap: "mapowanie pliku (mmap)",
+  none: "zwykłe wczytanie, bez mmap",
+  mlock: "trzymaj w RAM (mlock)",
+  "mmap+mlock": "mapowanie i trzymanie w RAM",
+};
+const OPISY_ZRODEL = { model: "od autora", twoje: "zmienione", aplikacja: "" };
 
 let modele = [];
 let rozmowa = null;        // bieżąca rozmowa: {id, tytul, instrukcja_systemowa, wiadomosci}
 let generowanie = null;    // AbortController trwającej odpowiedzi
 let stanModelu = { stan: "brak" };
+let odpowiedzModelu = null; // ustawienia odpowiedzi wybranego modelu: {model, wartosci, zrodla}
+let instrukcjaDomyslna = "";
+let kolejkaZmian = Promise.resolve(); // zmiany ustawień odpowiedzi idą do serwera po kolei
 
 // ---------- komunikacja z serwerem ----------
 
@@ -41,6 +63,7 @@ async function wczytajModele() {
   for (const id of ["kv_cache_k", "kv_cache_v"]) {
     $(id).replaceChildren(...dane.typy_kv_cache.map((t) => new Option(t, t)));
   }
+  $("wczytywanie").replaceChildren(...dane.tryby_wczytywania.map((t) => new Option(OPISY_WCZYTYWANIA[t] || t, t)));
   const wybrany = $("model").value || stanModelu.model;
   $("model").replaceChildren(...modele.map((m) => new Option(`${m.id} (${rozmiar(m.rozmiar)})`, m.id)));
   if (!modele.length) {
@@ -48,17 +71,25 @@ async function wczytajModele() {
   }
   if (wybrany && modele.some((m) => m.id === wybrany)) $("model").value = wybrany;
   wypelnijLadowanie();
+  await wczytajOdpowiedz();
 }
 
 function wypelnijLadowanie() {
   const m = modele.find((x) => x.id === $("model").value);
   if (!m) return;
-  for (const pole of POLA_LADOWANIA) $(pole).value = m.ladowanie[pole];
+  for (const pole of POLA_LADOWANIA) {
+    if ($(pole).type === "checkbox") $(pole).checked = m.ladowanie[pole];
+    else $(pole).value = m.ladowanie[pole];
+  }
 }
 
 function odczytajLadowanie() {
   const u = {};
   for (const pole of POLA_LADOWANIA) {
+    if ($(pole).type === "checkbox") {
+      u[pole] = $(pole).checked;
+      continue;
+    }
     const v = $(pole).value.trim();
     u[pole] = LICZBY_LADOWANIA.includes(pole) ? Number(v) : v;
   }
@@ -111,21 +142,76 @@ async function odswiezStan() {
 
 // ---------- ustawienia odpowiedzi ----------
 
-async function wczytajOdpowiedz() {
-  const u = await api("GET", "odpowiedz");
-  for (const pole of POLA_ODPOWIEDZI) $(pole).value = u[pole];
+function wypelnijRozumowanie(opcje) {
+  const domyslne = "jak ustawia model" + (opcje.domyslny ? ` (${opcje.domyslny})` : "");
+  const lista = [new Option(domyslne, ""), ...opcje.poziomy.map((p) => new Option(OPISY_POZIOMOW[p] || p, p))];
+  if (opcje.wylaczanie) lista.push(new Option("wyłączone", "wylaczone"));
+  $("rozumowanie").replaceChildren(...lista);
+  $("pole-rozumowania").hidden = !opcje.poziomy.length && !opcje.wylaczanie;
 }
 
-async function zapiszOdpowiedz() {
-  const u = {};
-  for (const pole of POLA_ODPOWIEDZI) u[pole] = Number($(pole).value);
-  try {
-    await api("PUT", "odpowiedz", u);
-    $("blad-odpowiedzi").hidden = true;
-  } catch (e) {
-    $("blad-odpowiedzi").textContent = e.message;
-    $("blad-odpowiedzi").hidden = false;
+function pokazOdpowiedz(dane) {
+  odpowiedzModelu = dane;
+  if ($("rozumowanie") !== document.activeElement) wypelnijRozumowanie(dane.rozumowanie);
+  for (const pole of POLA_ODPOWIEDZI) {
+    const w = dane.wartosci[pole];
+    if ($(pole) !== document.activeElement) $(pole).value = Array.isArray(w) ? w.join("\n") : w;
+    $("zrodlo-" + pole).textContent = OPISY_ZRODEL[dane.zrodla[pole]] || "";
   }
+  $("blad-odpowiedzi").hidden = true;
+}
+
+function pokazBladOdpowiedzi(e) {
+  $("blad-odpowiedzi").textContent = e.message;
+  $("blad-odpowiedzi").hidden = false;
+}
+
+async function wczytajOdpowiedz() {
+  const model = $("model").value;
+  if (!model) return;
+  try {
+    pokazOdpowiedz(await api("GET", "odpowiedz?model=" + encodeURIComponent(model)));
+  } catch (e) {
+    pokazBladOdpowiedzi(e);
+  }
+}
+
+// zmiany: {pole: wartość}; null usuwa zmianę użytkownika i przywraca wartość zalecaną
+function zapiszZmiany(zmiany) {
+  if (!odpowiedzModelu) return kolejkaZmian;
+  const model = odpowiedzModelu.model;
+  kolejkaZmian = kolejkaZmian.then(async () => {
+    try {
+      const dane = await api("PUT", "odpowiedz", { model, zmiany });
+      if ($("model").value === model) pokazOdpowiedz(dane);
+    } catch (e) {
+      pokazBladOdpowiedzi(e);
+    }
+  });
+  return kolejkaZmian;
+}
+
+function zmienPoleOdpowiedzi(pole) {
+  const v = $(pole).value;
+  let w;
+  if (pole === "rozumowanie") {
+    w = v === "" ? null : v;
+  } else if (pole === "teksty_stopu") {
+    const teksty = v.split("\n").map((t) => t.replace(/\r$/, "")).filter((t) => t !== "");
+    w = teksty.length ? teksty : null;
+  } else {
+    w = v.trim() === "" ? null : Number(v.replace(",", "."));
+  }
+  return zapiszZmiany({ [pole]: w });
+}
+
+function przywrocZalecane() {
+  return zapiszZmiany(Object.fromEntries(POLA_ODPOWIEDZI.map((p) => [p, null])));
+}
+
+async function wczytajInstrukcje() {
+  instrukcjaDomyslna = (await api("GET", "instrukcja")).tresc;
+  if (!rozmowa && !$("instrukcja").value) $("instrukcja").value = instrukcjaDomyslna;
 }
 
 // ---------- rozmowy ----------
@@ -163,7 +249,7 @@ async function otworzRozmowe(id) {
 function nowaRozmowa() {
   if (generowanie) return;
   rozmowa = null;
-  $("instrukcja").value = "";
+  $("instrukcja").value = instrukcjaDomyslna;
   pokazWiadomosci();
   wczytajListe();
   $("pole").focus();
@@ -385,19 +471,30 @@ function start() {
   });
   $("zatrzymaj").onclick = () => generowanie && generowanie.abort();
   $("nowa-rozmowa").onclick = nowaRozmowa;
-  $("model").onchange = wypelnijLadowanie;
+  $("model").onchange = () => {
+    wypelnijLadowanie();
+    wczytajOdpowiedz();
+  };
   $("zaladuj").onclick = zaladuj;
   $("zwolnij").onclick = zwolnij;
   $("zamknij-aplikacje").onclick = zamknijAplikacje;
-  for (const pole of POLA_ODPOWIEDZI) $(pole).addEventListener("change", zapiszOdpowiedz);
-  $("instrukcja").addEventListener("change", () => {
+  for (const pole of POLA_ODPOWIEDZI) $(pole).addEventListener("change", () => zmienPoleOdpowiedzi(pole));
+  $("przywroc-zalecane").onclick = przywrocZalecane;
+  $("instrukcja").addEventListener("change", async () => {
+    const tresc = $("instrukcja").value;
+    try {
+      await api("PUT", "instrukcja", { tresc });
+      instrukcjaDomyslna = tresc;
+    } catch (e) {
+      pokazKomunikat("Nie udało się zapamiętać instrukcji: " + e.message);
+    }
     if (!rozmowa) return;
-    rozmowa.instrukcja_systemowa = $("instrukcja").value;
+    rozmowa.instrukcja_systemowa = tresc;
     if (!generowanie) zapiszRozmowe();
   });
 
   odswiezStan()
-    .then(() => Promise.all([wczytajModele(), wczytajOdpowiedz(), wczytajListe()]))
+    .then(() => Promise.all([wczytajModele(), wczytajInstrukcje(), wczytajListe()]))
     .catch((e) => pokazKomunikat(e.message));
   odswiezanie = setInterval(odswiezStan, 1500);
 }

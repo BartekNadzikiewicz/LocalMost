@@ -9,11 +9,16 @@ import time
 import unittest
 from pathlib import Path
 
-from localmost import konfiguracja
+from localmost import gguf, konfiguracja
 from localmost.serwer_http import Aplikacja, utworz_serwer
+from tests.test_gguf import plik_gguf
 
 TESTY = Path(__file__).parent
 FALSZYWY = [sys.executable, str(TESTY / "falszywy_llama_server.py")]
+SZABLON_Z_ROZUMOWANIEM = (
+    "{%- set reasoning_effort = reasoning_effort|default('high') %}"
+    "{%- if reasoning_effort not in ('high', 'low') %}{{ raise_exception('zly poziom') }}{% endif %}"
+    "{%- if enable_thinking is defined and enable_thinking is false %}<think></think>{% endif %}")
 STRUMIEN = (TESTY / "dane" / "strumien_llama_server_b13044.txt").read_bytes()
 
 
@@ -29,6 +34,11 @@ class TestSerwerHttp(unittest.TestCase):
         d = Path(self._tmp.name)
         (d / "modele" / "autor" / "repo").mkdir(parents=True)
         (d / "modele" / "autor" / "repo" / "Maly-Q4_K_M.gguf").write_bytes(b"gguf")
+        plik_gguf(d / "modele", [("general.sampling.temp", "f32", 0.6),
+                                 ("general.sampling.top_k", "i32", 20),
+                                 ("tokenizer.chat_template", "str", SZABLON_Z_ROZUMOWANIEM)],
+                  nazwa="Zalecenia.gguf")
+        gguf.zalecenia.cache_clear()
         self.port = wolny_port()
         (d / "ustawienia.json").write_text(json.dumps({
             "llama_server": "", "katalog_modeli": "modele", "katalog_rozmow": "rozmowy",
@@ -107,7 +117,8 @@ class TestSerwerHttp(unittest.TestCase):
     def test_lista_modeli(self):
         kod, dane = self.json("GET", "/api/modele")
         self.assertEqual(kod, 200)
-        self.assertEqual([m["id"] for m in dane["modele"]], ["autor/repo/Maly-Q4_K_M.gguf"])
+        self.assertEqual([m["id"] for m in dane["modele"]],
+                         ["autor/repo/Maly-Q4_K_M.gguf", "Zalecenia.gguf"])
         self.assertEqual(dane["modele"][0]["ladowanie"], konfiguracja.DOMYSLNE_LADOWANIE)
 
     def test_ladowanie_modelu_zapisuje_ustawienia(self):
@@ -138,9 +149,12 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(kod, 409)
 
     def test_czat_przekazuje_strumien_i_ustawienia(self):
-        self.json("PUT", "/api/odpowiedz", {"temperatura": 0.3, "maks_dlugosc": 100, "seed": 5})
-        self.json("POST", "/api/model/zaladuj",
-                  {"model": "autor/repo/Maly-Q4_K_M.gguf", "ladowanie": {}})
+        kod, _ = self.json("PUT", "/api/odpowiedz", {
+            "model": "Zalecenia.gguf",
+            "zmiany": {"temperatura": 0.3, "maks_dlugosc": 100, "seed": 5,
+                       "teksty_stopu": ["###"]}})
+        self.assertEqual(kod, 200)
+        self.json("POST", "/api/model/zaladuj", {"model": "Zalecenia.gguf", "ladowanie": {}})
         self.czekaj_na_model()
         r, cialo = self.zapytaj("POST", "/api/czat", {
             "instrukcja_systemowa": "Pisz krótko.",
@@ -160,6 +174,46 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(wyslane["temperature"], 0.3)
         self.assertEqual(wyslane["max_tokens"], 100)
         self.assertEqual(wyslane["seed"], 5)
+        self.assertEqual(wyslane["stop"], ["###"])
+        self.assertEqual(wyslane["top_k"], 20)  # zalecenie z pliku modelu
+        # model ma zalecenia autora bez kary, więc kara wyłączona zamiast domyślnego 1.1 aplikacji
+        self.assertEqual(wyslane["repeat_penalty"], 1.0)
+        self.assertEqual(wyslane["repeat_last_n"], 64)
+        self.assertEqual(wyslane["presence_penalty"], 0.0)
+        self.assertNotIn("chat_template_kwargs", wyslane)
+
+    def test_czat_przekazuje_rozumowanie(self):
+        self.json("POST", "/api/model/zaladuj", {"model": "Zalecenia.gguf", "ladowanie": {}})
+        self.czekaj_na_model()
+        for ustawienie, oczekiwane in (("low", {"reasoning_effort": "low"}),
+                                       ("wylaczone", {"enable_thinking": False})):
+            with self.subTest(ustawienie=ustawienie):
+                kod, _ = self.json("PUT", "/api/odpowiedz", {"model": "Zalecenia.gguf",
+                                                             "zmiany": {"rozumowanie": ustawienie}})
+                self.assertEqual(kod, 200)
+                r, _ = self.zapytaj("POST", "/api/czat",
+                                    {"wiadomosci": [{"rola": "user", "tresc": "x"}]})
+                self.assertEqual(r.status, 200)
+                wyslane = json.loads(self.zapis.read_text(encoding="utf-8"))
+                self.assertEqual(wyslane["chat_template_kwargs"], oczekiwane)
+
+    def test_opcje_rozumowania_z_szablonu_modelu(self):
+        kod, dane = self.json("GET", "/api/odpowiedz?model=Zalecenia.gguf")
+        self.assertEqual(dane["rozumowanie"],
+                         {"poziomy": ["low", "high"], "domyslny": "high", "wylaczanie": True})
+        self.assertEqual(dane["wartosci"]["rozumowanie"], "")
+        self.assertEqual(dane["domyslne"]["kara_powtorzen"], 1.0)
+        def zmien(zmiany, model="Zalecenia.gguf"):
+            return self.json("PUT", "/api/odpowiedz", {"model": model, "zmiany": zmiany})[0]
+        self.assertEqual(zmien({"rozumowanie": "xhigh"}), 400)  # spoza listy szablonu
+        self.assertEqual(zmien({"rozumowanie": "low"}), 200)
+        self.assertEqual(zmien({"rozumowanie": None}), 200)
+        # model bez szablonu z rozumowaniem: tylko ustawienie domyślne
+        kod, dane = self.json("GET", "/api/odpowiedz?model=autor/repo/Maly-Q4_K_M.gguf")
+        self.assertEqual(dane["rozumowanie"], {"poziomy": [], "domyslny": None, "wylaczanie": False})
+        self.assertEqual(dane["domyslne"]["kara_powtorzen"], 1.1)
+        self.assertEqual(zmien({"rozumowanie": "wylaczone"}, model="autor/repo/Maly-Q4_K_M.gguf"), 400)
+        self.assertEqual(zmien({"rozumowanie": "low"}, model="autor/repo/Maly-Q4_K_M.gguf"), 400)
 
     def test_czat_zle_wiadomosci(self):
         self.json("POST", "/api/model/zaladuj",
@@ -171,13 +225,39 @@ class TestSerwerHttp(unittest.TestCase):
                 kod, _ = self.json("POST", "/api/czat", zle)
                 self.assertEqual(kod, 400)
 
-    def test_ustawienia_odpowiedzi(self):
-        kod, dane = self.json("PUT", "/api/odpowiedz", {"top_p": 3})
-        self.assertEqual(kod, 400)
-        kod, dane = self.json("PUT", "/api/odpowiedz", {"top_p": 0.5})
+    def test_ustawienia_odpowiedzi_osobno_dla_modelu(self):
+        kod, dane = self.json("GET", "/api/odpowiedz?model=Zalecenia.gguf")
         self.assertEqual(kod, 200)
-        _, dane = self.json("GET", "/api/odpowiedz")
-        self.assertEqual(dane["top_p"], 0.5)
+        self.assertEqual((dane["wartosci"]["temperatura"], dane["zrodla"]["temperatura"]),
+                         (0.6, "model"))
+        self.assertEqual(dane["zrodla"]["kara_powtorzen"], "aplikacja")
+        def zmien(zmiany, model="Zalecenia.gguf"):
+            return self.json("PUT", "/api/odpowiedz", {"model": model, "zmiany": zmiany})
+
+        self.assertEqual(zmien({"top_p": 3})[0], 400)
+        self.assertEqual(zmien({"nieznane": None})[0], 400)
+        self.assertEqual(zmien({"top_p": 0.5}, model="nie/ma.gguf")[0], 400)
+        self.assertEqual(zmien(None)[0], 400)
+        kod, dane = zmien({"temperatura": 0.2})
+        self.assertEqual(kod, 200)
+        self.assertEqual((dane["wartosci"]["temperatura"], dane["zrodla"]["temperatura"]),
+                         (0.2, "twoje"))
+        _, dane = zmien({"maks_dlugosc": 30})  # osobna zmiana nie kasuje poprzedniej
+        self.assertEqual((dane["wartosci"]["temperatura"], dane["wartosci"]["maks_dlugosc"]),
+                         (0.2, 30))
+        _, inny = self.json("GET", "/api/odpowiedz?model=autor%2Frepo%2FMaly-Q4_K_M.gguf")
+        self.assertEqual(inny["wartosci"]["temperatura"], 0.8)
+        _, dane = zmien({"temperatura": None})
+        self.assertEqual((dane["wartosci"]["temperatura"], dane["zrodla"]["temperatura"]),
+                         (0.6, "model"))
+        self.assertEqual(dane["wartosci"]["maks_dlugosc"], 30)
+        self.assertEqual(self.json("GET", "/api/odpowiedz?model=nie.gguf")[0], 400)
+
+    def test_instrukcja_dla_nowych_rozmow(self):
+        self.assertEqual(self.json("GET", "/api/instrukcja"), (200, {"tresc": ""}))
+        self.assertEqual(self.json("PUT", "/api/instrukcja", {"tresc": "Pisz po polsku."})[0], 200)
+        self.assertEqual(self.json("PUT", "/api/instrukcja", {"tresc": 3})[0], 400)
+        self.assertEqual(self.json("GET", "/api/instrukcja")[1], {"tresc": "Pisz po polsku."})
 
     def test_rozmowy(self):
         kod, nowa = self.json("POST", "/api/rozmowy", {})

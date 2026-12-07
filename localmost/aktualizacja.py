@@ -5,9 +5,12 @@ więc aktualizacja ich nie zmienia.
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 from .start import dziala_juz
 
@@ -32,8 +35,10 @@ def _port(katalog):
 
 
 def _git(katalog, *argumenty):
+    # bez migającego okna konsoli, gdy aktualizacja działa z pythonw (dwuklik na .pyw)
+    flagi = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     return subprocess.run(["git", "-C", str(katalog), *argumenty], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace")
+                          text=True, encoding="utf-8", errors="replace", creationflags=flagi)
 
 
 def aktualizuj(katalog, pisz):
@@ -71,3 +76,29 @@ def aktualizuj(katalog, pisz):
     else:
         pisz(f"Zaktualizowano z wersji {stara} do {nowa}. Zmiany opisuje plik CHANGELOG.md.")
     return 0
+
+
+def _windows():
+    return os.name == "nt"
+
+
+def _okno(tekst, blad):
+    if not _windows():
+        return
+    import ctypes
+    ctypes.windll.user32.MessageBoxW(None, tekst, "LocalMost: aktualizacja", 0x10 if blad else 0x40)
+
+
+def z_dwukliku(katalog):
+    """Dwuklik na Aktualizuj.pyw: Python uruchomiony przez skojarzenie plików .pyw, więc nie musi
+    być w zmiennej PATH. pythonw nie ma konsoli, dlatego aktualizacja idzie w nowym oknie konsoli
+    przez python.exe z tego samego folderu; bez python.exe wynik pokazuje okienko."""
+    python = Path(sys.executable).with_name("python.exe")
+    if _windows() and python.is_file():
+        subprocess.Popen([str(python), str(katalog / "aktualizuj.py"), "--czekaj"], cwd=str(katalog),
+                         creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10))
+        return 0
+    komunikaty = []
+    kod = aktualizuj(katalog, komunikaty.append)
+    _okno("\n".join(komunikaty), blad=kod != 0)
+    return kod
