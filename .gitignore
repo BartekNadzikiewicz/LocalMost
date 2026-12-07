@@ -1,0 +1,8 @@
+ustawienia.json
+ustawienia_modeli.json
+ustawienia_modeli.json.*
+rozmowy/
+logi/
+__pycache__/
+*.pyc
+*.tmp
