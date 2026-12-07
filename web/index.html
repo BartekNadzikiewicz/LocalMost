@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LocalMost</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<aside id="panel-rozmow">
+  <h1>LocalMost</h1>
+  <button type="button" id="nowa-rozmowa">Nowa rozmowa</button>
+  <ul id="lista-rozmow"></ul>
+</aside>
+
+<main>
+  <div id="komunikat" hidden></div>
+  <div id="wiadomosci">
+    <p id="pusto">Wybierz i załaduj model po prawej, potem napisz wiadomość.</p>
+  </div>
+  <form id="formularz">
+    <textarea id="pole" rows="4" placeholder="Wiadomość (Enter wysyła, Shift+Enter nowa linia)"></textarea>
+    <div class="przyciski">
+      <button type="submit" id="wyslij">Wyślij</button>
+      <button type="button" id="zatrzymaj" hidden>Zatrzymaj</button>
+    </div>
+  </form>
+</main>
+
+<aside id="panel-ustawien">
+  <section>
+    <h2>Model</h2>
+    <label>Plik modelu
+      <select id="model"></select>
+    </label>
+    <p id="stan-modelu" class="stan">Brak załadowanego modelu</p>
+    <div id="pola-ladowania">
+      <label>Warstwy na karcie graficznej
+        <input id="warstwy_gpu" type="text" title="auto, all albo liczba warstw">
+      </label>
+      <label>Długość kontekstu
+        <input id="kontekst" type="number" min="0" step="256" title="0 = wartość z pliku modelu">
+      </label>
+      <label>Wątki procesora
+        <input id="watki" type="number" min="-1" title="-1 = automatycznie">
+      </label>
+      <label>Flash attention
+        <select id="flash_attention">
+          <option value="auto">auto</option><option value="on">włączone</option><option value="off">wyłączone</option>
+        </select>
+      </label>
+      <label>Typ pamięci kontekstu K
+        <select id="kv_cache_k"></select>
+      </label>
+      <label>Typ pamięci kontekstu V
+        <select id="kv_cache_v"></select>
+      </label>
+    </div>
+    <div class="przyciski">
+      <button type="button" id="zaladuj">Załaduj</button>
+      <button type="button" id="zwolnij">Zwolnij</button>
+    </div>
+    <pre id="blad-modelu" hidden></pre>
+  </section>
+
+  <section>
+    <h2>Odpowiedź</h2>
+    <div id="pola-odpowiedzi">
+      <label>Temperatura <input id="temperatura" type="number" min="0" max="5" step="0.05"></label>
+      <label>Maks. długość <input id="maks_dlugosc" type="number" min="-1" title="-1 = bez limitu"></label>
+      <label>Top K <input id="top_k" type="number" min="0"></label>
+      <label>Top P <input id="top_p" type="number" min="0" max="1" step="0.01"></label>
+      <label>Min P <input id="min_p" type="number" min="0" max="1" step="0.01"></label>
+      <label>Kara za powtórzenia <input id="kara_powtorzen" type="number" min="0" max="5" step="0.05"></label>
+      <label>Seed <input id="seed" type="number" min="-1" title="-1 = losowy"></label>
+    </div>
+    <p id="blad-odpowiedzi" class="blad" hidden></p>
+  </section>
+
+  <section>
+    <h2>Instrukcja systemowa</h2>
+    <textarea id="instrukcja" rows="6" placeholder="Np. Pisz po polsku, zwięźle."></textarea>
+    <p class="podpowiedz">Zapisywana w bieżącej rozmowie.</p>
+  </section>
+</aside>
+</body>
+</html>
