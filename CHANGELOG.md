@@ -3,6 +3,16 @@
 Format: [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/), numeracja:
 [Semantic Versioning](https://semver.org/lang/pl/).
 
+## [0.3.0] - 2026-12-07
+
+### Dodane
+- Aktualizacja dwuklikiem na `Aktualizuj.bat` dla aplikacji pobranej przez `git clone`: sprawdza,
+  czy aplikacja jest zamknięta, pobiera nową wersję i pokazuje zmianę numeru wersji; rozmowy
+  i ustawienia zostają bez zmian.
+
+### Zmienione
+- Instrukcja instalacji: pobieranie przez `git clone` zamiast ZIP; opis przejścia z wersji z ZIP.
+
 ## [0.2.0] - 2026-12-07
 
 ### Dodane

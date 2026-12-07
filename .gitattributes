@@ -1,0 +1,2 @@
+# Plik .bat musi mieć końce linii Windows (CRLF); git ma go nie przerabiać.
+*.bat -text

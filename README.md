@@ -34,8 +34,14 @@ Internet jest potrzebny tylko do pobrania aplikacji, llama.cpp i plików modeli.
      spróbuj 12.x, zgodnej ze starszymi sterownikami);
    - karta AMD albo Intel: `llama-…-bin-win-vulkan-x64.zip`;
    - bez karty graficznej: `llama-…-bin-win-cpu-x64.zip`.
-3. **LocalMost.** Pobierz to repozytorium (przycisk Code → Download ZIP albo `git clone`)
-   i rozpakuj, np. do `C:\LocalMost`.
+3. **LocalMost.** Zainstaluj Git for Windows (https://git-scm.com/install/windows), a potem
+   w PowerShell pobierz repozytorium do `C:\LocalMost`, podając adres repozytorium z przycisku **Code**:
+   ```
+   cd C:\
+   git clone ADRES-REPOZYTORIUM LocalMost
+   ```
+   Tak pobraną aplikację aktualizuje się dwuklikiem (część „Aktualizacja”). Można też pobrać ZIP
+   (przycisk Code → Download ZIP) i rozpakować, ale wtedy każdą nową wersję trzeba pobierać ręcznie.
 4. **Pierwsze uruchomienie.** Kliknij dwukrotnie plik `Uruchom LocalMost.pyw`. Aplikacja utworzy plik
    `ustawienia.json` i otworzy przeglądarkę. Jeśli nie zna jeszcze ścieżki do `llama-server`, pokaże
    komunikat na stronie.
@@ -97,6 +103,20 @@ powtórzenia i seed (`-1` losowy; ta sama wartość daje powtarzalne odpowiedzi)
 
 Gdy model się nie załaduje (np. za dużo warstw albo za długi kontekst na pamięć karty), pod przyciskami
 pojawia się końcówka dziennika `llama-server` z przyczyną.
+
+## Aktualizacja
+
+Zamknij LocalMost i kliknij dwukrotnie `Aktualizuj.bat`. Otworzy się okno, które pobierze nową
+wersję z GitHuba (`git pull`) i pokaże, z jakiej wersji na jaką nastąpiła zmiana; zmiany opisuje
+`CHANGELOG.md`. To jedyne działanie aplikacji, które łączy się z internetem, i dzieje się tylko po
+dwukliku.
+
+Rozmowy, ustawienia i dzienniki nie należą do repozytorium (są w `.gitignore`), więc aktualizacja
+ich nie zmienia. Nie usuwaj folderu aplikacji: są w nim Twoje dane.
+
+**Przejście z wersji pobranej jako ZIP.** Pobierz aplikację przez `git clone` do nowego folderu
+(np. `C:\LocalMost-git`), przenieś do niego ze starego folderu `rozmowy\`, `ustawienia.json`
+i `ustawienia_modeli.json`, a potem używaj nowego folderu (stary możesz zachować jako kopię).
 
 ## Zamykanie
 
