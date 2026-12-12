@@ -5,133 +5,201 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LocalMost</title>
 <link rel="stylesheet" href="/style.css">
+<script src="/wyglad.js"></script>
+<script src="/pomoc.js" defer></script>
+<script src="/kontrolki.js" defer></script>
+<script src="/markdown.js" defer></script>
 <script src="/app.js" defer></script>
 </head>
 <body>
-<aside id="panel-rozmow">
-  <h1>LocalMost</h1>
-  <button type="button" id="nowa-rozmowa">Nowa rozmowa</button>
-  <ul id="lista-rozmow"></ul>
-  <button type="button" id="zamknij-aplikacje" title="Zwalnia model i kończy działanie LocalMost">Zamknij aplikację</button>
-</aside>
+<svg class="ikony" aria-hidden="true">
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-kosz" viewBox="0 0 16 16"><path d="M2.5 4.5h11M6.5 4.5V3h3v1.5M4 4.5l.6 8.5h6.8l.6-8.5M6.7 7v4M9.3 7v4"/></symbol>
+  <symbol id="i-strzalka" viewBox="0 0 16 16"><path d="M6 3.5 10.5 8 6 12.5"/></symbol>
+  <symbol id="i-dol" viewBox="0 0 16 16"><path d="M3.5 6 8 10.5 12.5 6"/></symbol>
+  <symbol id="i-suwaki" viewBox="0 0 16 16"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></symbol>
+  <symbol id="i-kopiuj" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4a1.5 1.5 0 0 0-1.5-1.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></symbol>
+  <symbol id="i-ponownie" viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/></symbol>
+  <symbol id="i-wyslij" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></symbol>
+  <symbol id="i-zatrzymaj" viewBox="0 0 16 16"><rect x="4.5" y="4.5" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-zamknij" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-haczyk" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7"/></symbol>
+  <symbol id="i-lupa" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.2 10.2 3.3 3.3"/></symbol>
+</svg>
 
-<main>
-  <div id="komunikat" hidden></div>
-  <div id="wiadomosci">
-    <p id="pusto">Wybierz i załaduj model po prawej, potem napisz wiadomość.</p>
+<div class="aplikacja">
+  <aside class="rozmowy" aria-label="Rozmowy">
+    <div class="uchwyt" id="uchwyt-rozmow" role="separator" aria-orientation="vertical" tabindex="0"
+      aria-label="Szerokość listy rozmów" title="Przeciągnij, żeby zmienić szerokość. Dwuklik przywraca domyślną."></div>
+    <div class="marka">LocalMost</div>
+    <button type="button" class="pozycja" id="nowa-rozmowa"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><span class="tytul">Nowa rozmowa</span></button>
+    <h2 class="naglowek-listy">Rozmowy</h2>
+    <ul class="lista" id="lista-rozmow"></ul>
+    <div class="stopka-boku">
+      <a class="link" href="/instrukcja" target="localmost-instrukcja">Instrukcja</a>
+      <button type="button" class="link" id="zamknij-aplikacje" title="Zwalnia model i kończy działanie LocalMost">Zamknij aplikację</button>
+    </div>
+  </aside>
+
+  <main class="srodek">
+    <div class="gora">
+      <button type="button" class="wybor-modelu" id="model" aria-haspopup="dialog" aria-expanded="false"><span id="nazwa-modelu">Wybierz model</span><svg class="i" aria-hidden="true"><use href="#i-dol"/></svg></button>
+      <span class="stan" id="stan-wybranego"><i class="kropka"></i><span id="opis-wybranego"></span></span>
+      <button type="button" class="przycisk glowny maly" id="zaladuj-wybrany" hidden>Załaduj</button>
+      <span class="odstep"></span>
+      <button type="button" class="przycisk" id="przycisk-ustawien" aria-controls="panel-ustawien" aria-pressed="true"><svg class="i" aria-hidden="true"><use href="#i-suwaki"/></svg>Ustawienia</button>
+    </div>
+    <div id="komunikat" role="alert" hidden></div>
+    <div class="watek" id="watek">
+      <div class="kolumna" id="wiadomosci"></div>
+    </div>
+    <form class="dol" id="formularz">
+      <div class="pisanie">
+        <textarea id="pole" rows="1" placeholder="Napisz wiadomość" aria-label="Wiadomość" title="Enter wysyła, Shift+Enter dodaje nową linię"></textarea>
+        <div class="pod-polem">
+          <div class="miernik" id="miernik" title="Ile kontekstu modelu zajmuje ta rozmowa" hidden><i><b id="miernik-pasek"></b></i><span id="miernik-tekst"></span></div>
+          <span class="odstep"></span>
+          <button type="button" class="okragly" id="zatrzymaj" title="Zatrzymaj" aria-label="Zatrzymaj" hidden><svg class="i" aria-hidden="true"><use href="#i-zatrzymaj"/></svg></button>
+          <button type="submit" class="okragly" id="wyslij" title="Wyślij" aria-label="Wyślij"><svg class="i" aria-hidden="true"><use href="#i-wyslij"/></svg></button>
+        </div>
+      </div>
+    </form>
+  </main>
+
+  <aside class="ustawienia" id="panel-ustawien" aria-label="Ustawienia">
+    <div class="uchwyt" id="uchwyt-ustawien" role="separator" aria-orientation="vertical" tabindex="0"
+      aria-label="Szerokość ustawień" title="Przeciągnij, żeby zmienić szerokość. Dwuklik przywraca domyślną."></div>
+    <header><span>Ustawienia</span><button type="button" class="ikona" id="zamknij-ustawienia" title="Schowaj ustawienia" aria-label="Schowaj ustawienia"><svg class="i" aria-hidden="true"><use href="#i-zamknij"/></svg></button></header>
+    <div class="przewijane">
+
+      <details class="sekcja" open>
+        <summary>Ładowanie modelu<svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg></summary>
+        <div class="wnetrze">
+          <div class="stan-modelu" id="stan-zaladowanego"><i class="kropka"></i><div><span id="stan-modelu">Brak załadowanego modelu</span><small id="szczegoly-stanu"></small></div></div>
+          <p id="warstwy-na-karcie" class="opis" hidden></p>
+          <pre id="blad-modelu" hidden></pre>
+          <div class="pola" id="pola-ladowania">
+            <div class="wiersz"><label class="nazwa" for="warstwy_gpu">Warstwy na karcie graficznej</label><input id="warstwy_gpu" type="text" spellcheck="false" autocomplete="off"></div>
+            <div class="wiersz"><label class="nazwa" for="kontekst">Długość kontekstu<small>działa po kliknięciu Załaduj</small></label><input id="kontekst" type="number" min="0" step="256"></div>
+            <div class="wiersz"><label class="nazwa" for="watki">Wątki procesora</label><input id="watki" type="number" min="-1"></div>
+            <div class="wiersz"><label class="nazwa" for="flash_attention">Flash attention</label>
+              <select id="flash_attention"><option value="auto">auto</option><option value="on">włączone</option><option value="off">wyłączone</option></select></div>
+            <div class="wiersz"><label class="nazwa" for="kv_cache_k">Typ pamięci kontekstu K</label><select id="kv_cache_k"></select></div>
+            <div class="wiersz"><label class="nazwa" for="kv_cache_v">Typ pamięci kontekstu V</label><select id="kv_cache_v"></select></div>
+            <details class="podsekcja">
+              <summary><svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg>Więcej ustawień ładowania</summary>
+              <div class="pola">
+                <div class="wiersz"><label class="nazwa" for="paczka">Rozmiar paczki (batch)</label><input id="paczka" type="number" min="1" step="256"></div>
+                <div class="wiersz pelny"><label class="nazwa" for="wczytywanie">Sposób wczytania pliku</label><select id="wczytywanie"></select></div>
+                <div class="wiersz"><label class="nazwa" for="moe_na_procesorze">Warstwy MoE na procesorze</label><input id="moe_na_procesorze" type="number" min="0"></div>
+                <div class="wiersz"><label class="nazwa" for="przesuwanie_kontekstu">Przesuwanie kontekstu po zapełnieniu</label><input id="przesuwanie_kontekstu" type="checkbox" class="przelacznik"></div>
+                <div class="wiersz"><label class="nazwa" for="limit_rozumowania">Limit rozumowania (tokeny)</label><input id="limit_rozumowania" type="number" min="-1"></div>
+                <div class="wiersz"><label class="nazwa" for="kontekst_na_karcie">Pamięć kontekstu na karcie graficznej</label><input id="kontekst_na_karcie" type="checkbox" class="przelacznik"></div>
+                <div class="wiersz"><label class="nazwa" for="rope_baza">RoPE: częstotliwość bazowa</label><input id="rope_baza" type="number" min="0" step="any"></div>
+                <div class="wiersz"><label class="nazwa" for="rope_skala">RoPE: skala</label><input id="rope_skala" type="number" min="0" step="any"></div>
+              </div>
+            </details>
+          </div>
+          <div class="para">
+            <button type="button" class="przycisk glowny" id="zaladuj">Załaduj</button>
+            <button type="button" class="przycisk" id="zwolnij">Zwolnij</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="sekcja" open>
+        <summary>Odpowiedź<svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg></summary>
+        <div class="wnetrze">
+          <p class="opis">Osobno dla wybranego modelu. Puste pole wraca do wartości zalecanej.</p>
+          <div class="pola" id="pola-odpowiedzi">
+            <div class="wiersz pelny" id="pole-rozumowania"><label class="nazwa" for="rozumowanie">Rozumowanie<small class="zrodlo" id="zrodlo-rozumowanie"></small></label><select id="rozumowanie"></select></div>
+            <div class="wiersz"><label class="nazwa" for="temperatura">Temperatura<small class="zrodlo" id="zrodlo-temperatura"></small></label><input id="temperatura" type="number" min="0" max="5" step="0.05"></div>
+            <div class="wiersz"><label class="nazwa" for="maks_dlugosc">Maks. długość<small class="zrodlo" id="zrodlo-maks_dlugosc"></small></label><input id="maks_dlugosc" type="number" min="-1"></div>
+            <div class="wiersz"><label class="nazwa" for="top_k">Top K<small class="zrodlo" id="zrodlo-top_k"></small></label><input id="top_k" type="number" min="0"></div>
+            <div class="wiersz"><label class="nazwa" for="top_p">Top P<small class="zrodlo" id="zrodlo-top_p"></small></label><input id="top_p" type="number" min="0" max="1" step="0.01"></div>
+            <div class="wiersz"><label class="nazwa" for="min_p">Min P<small class="zrodlo" id="zrodlo-min_p"></small></label><input id="min_p" type="number" min="0" max="1" step="0.01"></div>
+            <div class="wiersz"><label class="nazwa" for="kara_powtorzen">Kara za powtórzenia<small class="zrodlo" id="zrodlo-kara_powtorzen"></small></label><input id="kara_powtorzen" type="number" min="0" max="5" step="0.05"></div>
+            <div class="wiersz"><label class="nazwa" for="zakres_kary">Zakres kary (tokeny)<small class="zrodlo" id="zrodlo-zakres_kary"></small></label><input id="zakres_kary" type="number" min="-1"></div>
+            <div class="wiersz"><label class="nazwa" for="kara_obecnosci">Kara za obecność<small class="zrodlo" id="zrodlo-kara_obecnosci"></small></label><input id="kara_obecnosci" type="number" min="0" max="2" step="0.1"></div>
+            <div class="wiersz"><label class="nazwa" for="seed">Seed<small class="zrodlo" id="zrodlo-seed"></small></label><input id="seed" type="number" min="-1"></div>
+            <details class="podsekcja">
+              <summary><svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg>Więcej ustawień odpowiedzi</summary>
+              <div class="pola">
+                <h3 class="grupa">Kary</h3>
+                <div class="wiersz"><label class="nazwa" for="kara_czestosci">Kara za częstość<small class="zrodlo" id="zrodlo-kara_czestosci"></small></label><input id="kara_czestosci" type="number" min="0" max="2" step="0.1"></div>
+                <h3 class="grupa">DRY</h3>
+                <div class="wiersz"><label class="nazwa" for="dry_mnoznik">Mnożnik<small class="zrodlo" id="zrodlo-dry_mnoznik"></small></label><input id="dry_mnoznik" type="number" min="0" step="0.05"></div>
+                <div class="wiersz"><label class="nazwa" for="dry_podstawa">Podstawa<small class="zrodlo" id="zrodlo-dry_podstawa"></small></label><input id="dry_podstawa" type="number" min="1" step="0.05"></div>
+                <div class="wiersz"><label class="nazwa" for="dry_dlugosc">Dozwolona długość<small class="zrodlo" id="zrodlo-dry_dlugosc"></small></label><input id="dry_dlugosc" type="number" min="1"></div>
+                <div class="wiersz"><label class="nazwa" for="dry_zakres">Zakres (tokeny)<small class="zrodlo" id="zrodlo-dry_zakres"></small></label><input id="dry_zakres" type="number" min="-1"></div>
+                <h3 class="grupa">Mirostat</h3>
+                <div class="wiersz"><label class="nazwa" for="mirostat">Tryb<small class="zrodlo" id="zrodlo-mirostat"></small></label>
+                  <select id="mirostat"><option value="0">wyłączony</option><option value="1">wersja 1</option><option value="2">wersja 2</option></select></div>
+                <div class="wiersz"><label class="nazwa" for="mirostat_tau">Tau<small class="zrodlo" id="zrodlo-mirostat_tau"></small></label><input id="mirostat_tau" type="number" min="0" step="0.1"></div>
+                <div class="wiersz"><label class="nazwa" for="mirostat_eta">Eta<small class="zrodlo" id="zrodlo-mirostat_eta"></small></label><input id="mirostat_eta" type="number" min="0" max="1" step="0.01"></div>
+                <h3 class="grupa">Inne sposoby losowania</h3>
+                <div class="wiersz"><label class="nazwa" for="typical_p">Typical P<small class="zrodlo" id="zrodlo-typical_p"></small></label><input id="typical_p" type="number" min="0" max="1" step="0.01"></div>
+                <div class="wiersz"><label class="nazwa" for="top_n_sigma">Top N sigma<small class="zrodlo" id="zrodlo-top_n_sigma"></small></label><input id="top_n_sigma" type="number" min="-1" step="0.1"></div>
+                <div class="wiersz"><label class="nazwa" for="dynatemp_zakres">Dynamiczna temperatura: zakres<small class="zrodlo" id="zrodlo-dynatemp_zakres"></small></label><input id="dynatemp_zakres" type="number" min="0" max="5" step="0.05"></div>
+                <div class="wiersz"><label class="nazwa" for="dynatemp_wykladnik">Dynamiczna temperatura: wykładnik<small class="zrodlo" id="zrodlo-dynatemp_wykladnik"></small></label><input id="dynatemp_wykladnik" type="number" min="0" step="0.05"></div>
+                <div class="wiersz"><label class="nazwa" for="xtc_prawdopodobienstwo">XTC: prawdopodobieństwo<small class="zrodlo" id="zrodlo-xtc_prawdopodobienstwo"></small></label><input id="xtc_prawdopodobienstwo" type="number" min="0" max="1" step="0.05"></div>
+                <div class="wiersz"><label class="nazwa" for="xtc_prog">XTC: próg<small class="zrodlo" id="zrodlo-xtc_prog"></small></label><input id="xtc_prog" type="number" min="0" max="1" step="0.05"></div>
+                <div class="wiersz pelny"><label class="nazwa" for="kolejnosc_samplerow">Kolejność etapów losowania<small class="zrodlo" id="zrodlo-kolejnosc_samplerow"></small></label><input id="kolejnosc_samplerow" type="text" spellcheck="false" autocomplete="off" placeholder="kolejność llama-server"></div>
+                <h3 class="grupa">Zatrzymanie</h3>
+                <div class="wiersz pelny"><label class="nazwa" for="teksty_stopu">Teksty zatrzymania (jeden w linii)<small class="zrodlo" id="zrodlo-teksty_stopu"></small></label><textarea id="teksty_stopu" rows="2"></textarea></div>
+              </div>
+            </details>
+          </div>
+          <div><button type="button" class="przycisk" id="przywroc-zalecane" title="Usuwa Twoje zmiany ustawień odpowiedzi dla tego modelu">Przywróć zalecane</button></div>
+          <p id="blad-odpowiedzi" class="blad" hidden></p>
+        </div>
+      </details>
+
+      <details class="sekcja">
+        <summary>Instrukcja systemowa<svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg></summary>
+        <div class="wnetrze">
+          <div class="wiersz pelny"><label class="nazwa" for="instrukcja">Stałe polecenie dla modelu</label><textarea id="instrukcja" rows="6" placeholder="Np. Pisz po polsku, zwięźle."></textarea></div>
+          <p class="opis">Zapisywana w bieżącej rozmowie i wpisywana do każdej nowej rozmowy.</p>
+        </div>
+      </details>
+
+      <details class="sekcja">
+        <summary>Wygląd aplikacji<svg class="i" aria-hidden="true"><use href="#i-strzalka"/></svg></summary>
+        <div class="wnetrze">
+          <p class="opis">Dla całej aplikacji, niezależnie od modelu. Działa od razu.</p>
+          <div class="wiersz pelny" data-pomoc="wyglad-motyw"><span class="nazwa" id="nazwa-motywu">Motyw</span>
+            <div class="segmenty" role="radiogroup" aria-labelledby="nazwa-motywu" data-wyglad="motyw">
+              <button type="button" role="radio" data-wartosc="system">Jak system</button><button type="button" role="radio" data-wartosc="jasny">Jasny</button><button type="button" role="radio" data-wartosc="ciemny">Ciemny</button>
+            </div></div>
+          <div class="wiersz pelny" data-pomoc="wyglad-kolor"><span class="nazwa" id="nazwa-koloru">Kolor przycisków</span>
+            <div class="kolory" id="kolory" role="radiogroup" aria-labelledby="nazwa-koloru"></div></div>
+          <div class="wiersz pelny" data-pomoc="wyglad-tekst"><span class="nazwa" id="nazwa-tekstu">Rozmiar tekstu rozmowy</span>
+            <div class="segmenty" role="radiogroup" aria-labelledby="nazwa-tekstu" data-wyglad="tekst">
+              <button type="button" role="radio" data-wartosc="maly">Mały</button><button type="button" role="radio" data-wartosc="sredni">Średni</button><button type="button" role="radio" data-wartosc="duzy">Duży</button>
+            </div></div>
+          <div class="wiersz pelny" data-pomoc="wyglad-szerokosc"><span class="nazwa" id="nazwa-szerokosci">Szerokość rozmowy</span>
+            <div class="segmenty" role="radiogroup" aria-labelledby="nazwa-szerokosci" data-wyglad="szerokosc">
+              <button type="button" role="radio" data-wartosc="waska">Wąska</button><button type="button" role="radio" data-wartosc="srednia">Średnia</button><button type="button" role="radio" data-wartosc="szeroka">Szeroka</button>
+            </div></div>
+          <div><button type="button" class="link" id="wyglad-domyslny">Przywróć wygląd domyślny</button></div>
+        </div>
+      </details>
+
+    </div>
+  </aside>
+</div>
+
+<div class="menu modele" id="menu-modeli" role="dialog" aria-label="Wybór modelu" hidden>
+  <label class="szukaj"><svg class="i" aria-hidden="true"><use href="#i-lupa"/></svg><input id="szukaj-modelu" type="search" placeholder="Szukaj modelu" aria-label="Szukaj modelu" spellcheck="false" autocomplete="off"></label>
+  <div class="pozycje" id="lista-modeli" role="listbox" aria-label="Modele"></div>
+  <div class="folder">
+    <div class="sciezka"><span id="sciezka-folderu" title="Folder, w którym aplikacja szuka plików modeli (.gguf), także w podfolderach"></span><button type="button" class="link" id="pokaz-zmiane-folderu">Zmień folder</button></div>
+    <div class="zmiana" id="zmiana-folderu" hidden>
+      <input id="katalog_modeli" type="text" aria-label="Ścieżka folderu modeli" spellcheck="false" autocomplete="off">
+      <button type="button" class="przycisk maly" id="zmien-katalog">Zapisz</button>
+    </div>
+    <p id="blad-katalogu" class="blad" hidden></p>
   </div>
-  <form id="formularz">
-    <textarea id="pole" rows="4" placeholder="Wiadomość (Enter wysyła, Shift+Enter nowa linia)"></textarea>
-    <div class="przyciski">
-      <button type="submit" id="wyslij">Wyślij</button>
-      <button type="button" id="zatrzymaj" hidden>Zatrzymaj</button>
-    </div>
-  </form>
-</main>
-
-<aside id="panel-ustawien">
-  <section>
-    <h2>Model</h2>
-    <label>Plik modelu
-      <select id="model"></select>
-    </label>
-    <p id="stan-modelu" class="stan">Brak załadowanego modelu</p>
-    <div id="pola-ladowania">
-      <label>Warstwy na karcie graficznej
-        <input id="warstwy_gpu" type="text" title="auto, all albo liczba warstw">
-      </label>
-      <label>Długość kontekstu
-        <input id="kontekst" type="number" min="0" step="256" title="0 = wartość z pliku modelu">
-      </label>
-      <label>Wątki procesora
-        <input id="watki" type="number" min="-1" title="-1 = automatycznie">
-      </label>
-      <label>Flash attention
-        <select id="flash_attention">
-          <option value="auto">auto</option><option value="on">włączone</option><option value="off">wyłączone</option>
-        </select>
-      </label>
-      <label>Typ pamięci kontekstu K
-        <select id="kv_cache_k"></select>
-      </label>
-      <label>Typ pamięci kontekstu V
-        <select id="kv_cache_v"></select>
-      </label>
-      <details>
-        <summary>Więcej ustawień ładowania</summary>
-        <label title="Ile fragmentów tekstu (tokenów) model przetwarza naraz przy czytaniu wiadomości. Więcej: szybciej, ale więcej pamięci.">Rozmiar paczki (batch)
-          <input id="paczka" type="number" min="1" step="256">
-        </label>
-        <label title="Jak llama-server wczytuje plik modelu do pamięci.">Sposób wczytania pliku
-          <select id="wczytywanie"></select>
-        </label>
-        <label title="Tylko modele MoE (np. z A3B w nazwie): wagi ekspertów z tylu pierwszych warstw zostają w RAM i liczy je procesor, reszta idzie na kartę. 0 = wyłączone.">Warstwy MoE na procesorze
-          <input id="moe_na_procesorze" type="number" min="0">
-        </label>
-        <label class="pole-wyboru" title="Gdy kontekst się zapełni, najstarsza część rozmowy jest pomijana i model pisze dalej. Wyłączone: odpowiedź kończy się na końcu kontekstu.">
-          <input id="przesuwanie_kontekstu" type="checkbox"> Przesuwanie kontekstu po zapełnieniu
-        </label>
-        <label title="Ustawienie dla zaawansowanych, do wydłużania kontekstu. 0 = wartość z pliku modelu.">RoPE: częstotliwość bazowa
-          <input id="rope_baza" type="number" min="0" step="any">
-        </label>
-        <label title="Ustawienie dla zaawansowanych, do wydłużania kontekstu. 0 = wartość z pliku modelu.">RoPE: skala
-          <input id="rope_skala" type="number" min="0" step="any">
-        </label>
-      </details>
-    </div>
-    <div class="przyciski">
-      <button type="button" id="zaladuj">Załaduj</button>
-      <button type="button" id="zwolnij">Zwolnij</button>
-    </div>
-    <pre id="blad-modelu" hidden></pre>
-  </section>
-
-  <section>
-    <h2>Odpowiedź</h2>
-    <p class="podpowiedz">Osobno dla modelu wybranego wyżej. „od autora” to wartość zalecana w pliku modelu,
-      „zmienione” to Twoja zmiana. Puste pole wraca do wartości zalecanej.</p>
-    <div id="pola-odpowiedzi">
-      <label id="pole-rozumowania" title="Jak długo model myśli przed odpowiedzią. Wyższy poziom: dokładniej, ale dłużej i z większą skłonnością do rozważania wszystkiego naraz. Lista pochodzi z szablonu rozmowy w pliku modelu.">Rozumowanie <span class="zrodlo" id="zrodlo-rozumowanie"></span>
-        <select id="rozumowanie"></select></label>
-      <label>Temperatura <span class="zrodlo" id="zrodlo-temperatura"></span>
-        <input id="temperatura" type="number" min="0" max="5" step="0.05"></label>
-      <label title="-1 = bez limitu">Maks. długość <span class="zrodlo" id="zrodlo-maks_dlugosc"></span>
-        <input id="maks_dlugosc" type="number" min="-1"></label>
-      <label>Top K <span class="zrodlo" id="zrodlo-top_k"></span>
-        <input id="top_k" type="number" min="0"></label>
-      <label>Top P <span class="zrodlo" id="zrodlo-top_p"></span>
-        <input id="top_p" type="number" min="0" max="1" step="0.01"></label>
-      <label>Min P <span class="zrodlo" id="zrodlo-min_p"></span>
-        <input id="min_p" type="number" min="0" max="1" step="0.01"></label>
-      <label title="1 = bez kary; więcej = model rzadziej powtarza te same słowa">Kara za powtórzenia <span class="zrodlo" id="zrodlo-kara_powtorzen"></span>
-        <input id="kara_powtorzen" type="number" min="0" max="5" step="0.05"></label>
-      <label title="Ile ostatnich tokenów sprawdza kara za powtórzenia. -1 = cały kontekst, 0 = kara wyłączona.">Zakres kary (tokeny) <span class="zrodlo" id="zrodlo-zakres_kary"></span>
-        <input id="zakres_kary" type="number" min="-1"></label>
-      <label title="0 = wyłączona. Obniża szansę każdego słowa, które już padło w odpowiedzi, niezależnie od tego, ile razy. Część autorów modeli zaleca ją przeciw zapętlaniu (np. 1,5); wysoka wartość może mieszać języki.">Kara za obecność <span class="zrodlo" id="zrodlo-kara_obecnosci"></span>
-        <input id="kara_obecnosci" type="number" min="0" max="2" step="0.1"></label>
-      <label title="-1 = losowy">Seed <span class="zrodlo" id="zrodlo-seed"></span>
-        <input id="seed" type="number" min="-1"></label>
-      <details>
-        <summary>Więcej ustawień odpowiedzi</summary>
-        <label title="XTC (Exclude Top Choices): z takim prawdopodobieństwem odrzuca najbardziej oczywiste słowa, żeby tekst był mniej schematyczny. 0 = wyłączone.">XTC: prawdopodobieństwo <span class="zrodlo" id="zrodlo-xtc_prawdopodobienstwo"></span>
-          <input id="xtc_prawdopodobienstwo" type="number" min="0" max="1" step="0.05"></label>
-        <label title="XTC odrzuca tylko słowa o prawdopodobieństwie wyższym niż ten próg.">XTC: próg <span class="zrodlo" id="zrodlo-xtc_prog"></span>
-          <input id="xtc_prog" type="number" min="0" max="1" step="0.05"></label>
-        <label title="Gdy model napisze jeden z tych tekstów, odpowiedź się kończy.">Teksty zatrzymania (jeden w linii) <span class="zrodlo" id="zrodlo-teksty_stopu"></span>
-          <textarea id="teksty_stopu" rows="2"></textarea></label>
-      </details>
-    </div>
-    <div class="przyciski">
-      <button type="button" id="przywroc-zalecane" title="Usuwa Twoje zmiany ustawień odpowiedzi dla tego modelu">Przywróć zalecane</button>
-    </div>
-    <p id="blad-odpowiedzi" class="blad" hidden></p>
-  </section>
-
-  <section>
-    <h2>Instrukcja systemowa</h2>
-    <textarea id="instrukcja" rows="6" placeholder="Np. Pisz po polsku, zwięźle."></textarea>
-    <p class="podpowiedz">Zapisywana w bieżącej rozmowie i wpisywana do każdej nowej rozmowy.</p>
-  </section>
-</aside>
+</div>
 </body>
 </html>

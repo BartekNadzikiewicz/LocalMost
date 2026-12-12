@@ -1,5 +1,5 @@
-"""Start LocalMost z oknem konsoli: python uruchom.py
-Bez okna konsoli: dwuklik na pliku "Uruchom LocalMost.pyw"."""
+"""Starts LocalMost with a console window: python uruchom.py
+Without a console window: double-click the "Uruchom LocalMost.pyw" file."""
 
 import argparse
 import sys

@@ -31,7 +31,7 @@ class TestRozmowy(unittest.TestCase):
         self.assertEqual(odczyt["tytul"], "Pierwsza")
         self.assertEqual(odczyt["wiadomosci"][1]["rozumowanie"], "...")
         lista = self.r.lista()
-        self.assertEqual(lista[0]["id"], a["id"])  # ostatnio zmieniona na górze
+        self.assertEqual(lista[0]["id"], a["id"])  # most recently changed on top
         self.assertEqual({x["id"] for x in lista}, {a["id"], b["id"]})
         self.assertNotIn("wiadomosci", lista[0])
 
@@ -62,6 +62,20 @@ class TestRozmowy(unittest.TestCase):
             with self.subTest(z=z):
                 with self.assertRaises(rozmowy.BladRozmowy):
                     self.r.zapisz(a["id"], z)
+
+    def test_statystyki_odpowiedzi(self):
+        a = self.r.utworz()
+        s = {"tokeny": 367, "tokeny_na_s": 60.78, "tokeny_zapytania": 7080, "pierwszy_token_s": 1.2,
+             "czas_s": 7.3, "kontekst": 10240, "koniec": "model"}
+        self.r.zapisz(a["id"], {"wiadomosci": [{"rola": "user", "tresc": "x"},
+                                               {"rola": "assistant", "tresc": "y", "statystyki": s}]})
+        self.assertEqual(self.r.wczytaj(a["id"])["wiadomosci"][1]["statystyki"], s)
+        self.r.zapisz(a["id"], {"wiadomosci": [{"rola": "assistant", "tresc": "y", "statystyki": {}}]})
+        zle = ["x", {"obce": 1}, {"tokeny": "dużo"}, {"tokeny": True}, {"tokeny": -1},
+               {"tokeny_na_s": float("inf")}, {"koniec": "<b>x</b>"}, {"koniec": 5}, {"koniec": ["model"]}]
+        for z in zle:
+            with self.subTest(z=z), self.assertRaises(rozmowy.BladRozmowy):
+                self.r.zapisz(a["id"], {"wiadomosci": [{"rola": "assistant", "tresc": "y", "statystyki": z}]})
 
     def test_uszkodzony_plik_pomijany_na_liscie(self):
         a = self.r.utworz()

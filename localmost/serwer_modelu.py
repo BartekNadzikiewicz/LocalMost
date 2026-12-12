@@ -1,7 +1,9 @@
-"""Uruchamianie llama-server z wybranym modelem: jeden proces naraz, tylko na 127.0.0.1."""
+"""Running llama-server with the selected model: one process at a time, only on 127.0.0.1."""
 
 import http.client
+import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -11,16 +13,18 @@ from .konfiguracja import argumenty_llama_server
 
 PLIK_LOGU = "llama-server.log"
 LINIE_LOGU_W_BLEDZIE = 15
+BRAK_MODELU = {"stan": "brak", "model": None, "ladowanie": None, "blad": None,
+               "kontekst": None, "warstwy": None}
 
 
 _zadanie_windows = None
 
 
 def _powiaz_z_aplikacja(proces):
-    """Windows: llama-server kończy się razem z aplikacją, także po zamknięciu okna konsoli.
+    """Windows: llama-server ends together with the application, also after the console window is closed.
 
-    Proces trafia do obiektu zadania (Job Object) z flagą KILL_ON_JOB_CLOSE; system zamyka
-    zadanie, gdy kończy się proces aplikacji. Na innych systemach nic nie robi.
+    The process is put into a Job Object with the KILL_ON_JOB_CLOSE flag; the system closes
+    the job when the application process ends. Does nothing on other systems.
     """
     global _zadanie_windows
     if os.name != "nt":
@@ -78,7 +82,7 @@ def _port_zajety(port):
 
 
 def _zdrowie(port):
-    """True, gdy llama-server odpowiada, że model jest gotowy. Bez proxy: połączenie wprost."""
+    """True when llama-server responds that the model is ready. No proxy: a direct connection."""
     try:
         polaczenie = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         polaczenie.request("GET", "/health")
@@ -89,14 +93,29 @@ def _zdrowie(port):
         return False
 
 
+def _kontekst(port):
+    """The context length of one conversation (in tokens) with which llama-server actually loaded
+    the model; None when the server does not report it."""
+    try:
+        polaczenie = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        polaczenie.request("GET", "/props")
+        odpowiedz = polaczenie.getresponse()
+        tresc = odpowiedz.read(5_000_000)
+        polaczenie.close()
+        n = json.loads(tresc)["default_generation_settings"]["n_ctx"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+
 class SerwerModelu:
     def __init__(self, katalog_logow, port):
         self._katalog_logow = katalog_logow
         self.port = port
         self._blokada = threading.RLock()
         self._proces = None
-        self._numer = 0  # każde ładowanie ma numer; obserwator starego procesu się wycofuje
-        self._stan = {"stan": "brak", "model": None, "ladowanie": None, "blad": None}
+        self._numer = 0  # every load has a number; the watcher of an old process backs off
+        self._stan = dict(BRAK_MODELU)
 
     def stan(self):
         with self._blokada:
@@ -114,14 +133,27 @@ class SerwerModelu:
             return ""
         return "\n".join(tekst.strip().splitlines()[-LINIE_LOGU_W_BLEDZIE:])
 
+    def _warstwy(self):
+        """How many of the model's layers llama-server put on the graphics card, from its log:
+        {"na_karcie": n, "wszystkie": m}; None when the log does not say."""
+        try:
+            tekst = (self._katalog_logow / PLIK_LOGU).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        trafienia = re.findall(r"offloaded (\d+)/(\d+) layers to GPU", tekst)
+        if not trafienia:
+            return None
+        na_karcie, wszystkie = map(int, trafienia[-1])
+        return {"na_karcie": na_karcie, "wszystkie": wszystkie}
+
     def zaladuj(self, polecenie, sciezka_modelu, model, ladowanie):
-        """Zatrzymuje bieżący model i uruchamia llama-server z nowym. Nie czeka na koniec ładowania."""
+        """Stops the current model and starts llama-server with the new one. Does not wait for loading to finish."""
         with self._blokada:
             self._zatrzymaj_proces()
             self._numer += 1
             numer = self._numer
             self._stan = {"stan": "ladowanie", "model": model, "ladowanie": dict(ladowanie),
-                          "blad": None}
+                          "blad": None, "kontekst": None, "warstwy": None}
             if _port_zajety(self.port):
                 self._stan.update(stan="blad", blad=(
                     f"Port {self.port} jest zajęty przez inny program (może llama-server "
@@ -147,7 +179,7 @@ class SerwerModelu:
             try:
                 _powiaz_z_aplikacja(proces)
             except (OSError, AttributeError, ValueError):
-                pass  # bez powiązania model i tak jest zwalniany przy zwykłym zamknięciu aplikacji
+                pass  # without the link the model is still unloaded when the application closes normally
         threading.Thread(target=self._obserwuj, args=(numer, proces), daemon=True).start()
 
     def _obserwuj(self, numer, proces):
@@ -164,7 +196,7 @@ class SerwerModelu:
                 return
             if not gotowy and _zdrowie(self.port):
                 gotowy = True
-                self._ustaw(numer, stan="gotowy")
+                self._ustaw(numer, stan="gotowy", kontekst=_kontekst(self.port), warstwy=self._warstwy())
             time.sleep(0.2 if not gotowy else 1.0)
 
     def _zatrzymaj_proces(self):
@@ -182,4 +214,4 @@ class SerwerModelu:
         with self._blokada:
             self._numer += 1
             self._zatrzymaj_proces()
-            self._stan = {"stan": "brak", "model": None, "ladowanie": None, "blad": None}
+            self._stan = dict(BRAK_MODELU)

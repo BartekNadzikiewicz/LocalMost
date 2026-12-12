@@ -25,7 +25,7 @@ def _wartosc(typ, w):
 
 
 def plik_gguf(katalog, wpisy, nazwa="m.gguf", wersja=3):
-    """wpisy: lista (klucz, typ, wartość)."""
+    """wpisy: a list of (key, type, value)."""
     tresc = b"GGUF" + struct.pack("<IQQ", wersja, 0, len(wpisy))
     for klucz, typ, w in wpisy:
         tresc += _tekst(klucz) + struct.pack("<I", TYP[typ]) + _wartosc(typ, w)
@@ -66,7 +66,7 @@ class TestZalecenia(unittest.TestCase):
         self.assertAlmostEqual(z["kara_powtorzen"], 1.05, places=5)
         self.assertEqual(z["zakres_kary"], 128)
         self.assertIsInstance(z["temperatura"], float)
-        self.assertEqual(str(z["temperatura"]), "0.6")  # bez szumu float32, np. 0.6000000238
+        self.assertEqual(str(z["temperatura"]), "0.6")  # without float32 noise, e.g. 0.6000000238
 
     def test_wartosci_zapisane_jako_tekst(self):
         plik = plik_gguf(self.d, [("general.sampling.temp", "str", "0.7"),
@@ -115,7 +115,7 @@ class TestZalecenia(unittest.TestCase):
 
     def test_opcje_rozumowania_rozne_szablony(self):
         o = gguf.opcje_rozumowania
-        # poziom wstawiany do tekstu bez listy dozwolonych wartości
+        # level inserted into the text without a list of allowed values
         self.assertEqual(o('{%- if not reasoning_effort is defined %}{%- set reasoning_effort = "medium" %}'
                            '{%- endif %}Reasoning: {{ reasoning_effort }}'),
                          {"poziomy": ["low", "medium", "high"], "domyslny": "medium", "wylaczanie": False})

@@ -1,7 +1,7 @@
-"""Aktualizacja aplikacji pobranej przez git clone: git pull z repozytorium, z którego ją pobrano.
+"""Updating an application downloaded with git clone: git pull from the repository it was cloned from.
 
-Pliki użytkownika (rozmowy, ustawienia, dzienniki) nie należą do repozytorium (.gitignore),
-więc aktualizacja ich nie zmienia.
+User files (conversations, settings, logs) are not part of the repository (.gitignore),
+so updating does not change them.
 """
 
 import json
@@ -35,14 +35,14 @@ def _port(katalog):
 
 
 def _git(katalog, *argumenty):
-    # bez migającego okna konsoli, gdy aktualizacja działa z pythonw (dwuklik na .pyw)
+    # no flashing console window when the update runs from pythonw (double-click on .pyw)
     flagi = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     return subprocess.run(["git", "-C", str(katalog), *argumenty], capture_output=True,
                           text=True, encoding="utf-8", errors="replace", creationflags=flagi)
 
 
 def aktualizuj(katalog, pisz):
-    """Zwraca 0 po aktualizacji albo gdy jest już najnowsza wersja, 1 przy problemie."""
+    """Returns 0 after an update or when the latest version is already installed, 1 on a problem."""
     if shutil.which("git") is None:
         pisz("Nie znaleziono programu git. Zainstaluj Git for Windows ze strony "
              "https://git-scm.com/install/windows i uruchom aktualizację ponownie.")
@@ -90,9 +90,9 @@ def _okno(tekst, blad):
 
 
 def z_dwukliku(katalog):
-    """Dwuklik na Aktualizuj.pyw: Python uruchomiony przez skojarzenie plików .pyw, więc nie musi
-    być w zmiennej PATH. pythonw nie ma konsoli, dlatego aktualizacja idzie w nowym oknie konsoli
-    przez python.exe z tego samego folderu; bez python.exe wynik pokazuje okienko."""
+    """Double-click on Aktualizuj.pyw: Python is started through the .pyw file association, so it does not
+    have to be in the PATH variable. pythonw has no console, so the update runs in a new console window
+    through python.exe from the same folder; without python.exe the result is shown in a message box."""
     python = Path(sys.executable).with_name("python.exe")
     if _windows() and python.is_file():
         subprocess.Popen([str(python), str(katalog / "aktualizuj.py"), "--czekaj"], cwd=str(katalog),

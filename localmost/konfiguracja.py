@@ -1,10 +1,11 @@
-"""Ustawienia aplikacji, ustawienia modeli i ich sprawdzanie.
+"""Application settings, model settings and their validation.
 
-Dwa pliki w katalogu aplikacji:
-- ustawienia.json: edytowany ręcznie (ścieżka do llama-server, katalog modeli, porty).
-  Celowo nie da się go zmienić przez stronę, bo wskazuje program, który aplikacja uruchamia.
-- ustawienia_modeli.json: zapisywany przez aplikację (ustawienia ładowania i odpowiedzi każdego
-  modelu, instrukcja systemowa dla nowych rozmów).
+Two files in the application directory:
+- ustawienia.json: edited by hand (path to llama-server, models directory, ports).
+  The page can change only the models directory; the path to llama-server is deliberately not
+  changeable through the page, because it points to the program the application runs.
+- ustawienia_modeli.json: written by the application (load and response settings of each
+  model, the system instruction for new conversations).
 """
 
 import json
@@ -28,15 +29,22 @@ DOMYSLNE_LADOWANIE = {
     "flash_attention": "auto",
     "kv_cache_k": "f16",
     "kv_cache_v": "f16",
-    # Poniższe mają wartości domyślne llama-server i trafiają do argumentów tylko po zmianie,
-    # więc starsze wydania llama-server bez tych opcji nadal działają.
+    # The following have llama-server's default values and are added to the arguments only when changed,
+    # so older llama-server releases without these options still work.
     "paczka": 2048,
     "wczytywanie": "auto",
     "moe_na_procesorze": 0,
     "przesuwanie_kontekstu": False,
     "rope_baza": 0.0,
     "rope_skala": 0.0,
+    # token budget for thinking; -1 = no limit
+    "limit_rozumowania": -1,
+    # False keeps the context memory (KV cache) in RAM, leaving the graphics card for the model's layers
+    "kontekst_na_karcie": True,
 }
+# Load settings added in version 0.7: written to the file only when changed, so that the file
+# stays readable for older versions of the application as long as these options are not used.
+POLA_LADOWANIA_OD_0_7 = ("limit_rozumowania", "kontekst_na_karcie")
 
 DOMYSLNA_ODPOWIEDZ = {
     "temperatura": 0.8,
@@ -47,20 +55,51 @@ DOMYSLNA_ODPOWIEDZ = {
     "kara_powtorzen": 1.1,
     "zakres_kary": 64,
     "kara_obecnosci": 0.0,
+    "kara_czestosci": 0.0,
+    "dry_mnoznik": 0.0,
+    "dry_podstawa": 1.75,
+    "dry_dlugosc": 2,
+    "dry_zakres": 64,
+    "mirostat": 0,
+    "mirostat_tau": 5.0,
+    "mirostat_eta": 0.1,
+    "typical_p": 1.0,
+    "top_n_sigma": -1.0,
+    "dynatemp_zakres": 0.0,
+    "dynatemp_wykladnik": 1.0,
+    # [] = llama-server's order
+    "kolejnosc_samplerow": [],
     "xtc_prawdopodobienstwo": 0.0,
     "xtc_prog": 0.1,
     "teksty_stopu": [],
     "seed": -1,
-    # "" = jak w szablonie rozmowy modelu, "wylaczone" = bez rozumowania, inaczej poziom rozumowania
+    # "" = as in the model's chat template, "wylaczone" = no reasoning, otherwise the reasoning level
     "rozumowanie": "",
 }
 ROZUMOWANIE_WYLACZONE = "wylaczone"
-# Autorzy, którzy zapisują zalecenia w pliku modelu, zwykle zakładają karę wyłączoną (1.0);
-# wtedy domyślne 1.1 aplikacji nie jest dokładane.
+SAMPLERY = ("penalties", "dry", "top_n_sigma", "top_k", "typ_p", "top_p", "min_p", "xtc", "temperature")
+# Response settings sent to llama-server only when changed (name in the request, the server's default),
+# so that an unchanged setting never overrides what a newer or older llama-server does on its own.
+PARAMETRY_DODATKOWE = {
+    "kara_czestosci": "frequency_penalty",
+    "dry_mnoznik": "dry_multiplier",
+    "dry_podstawa": "dry_base",
+    "dry_dlugosc": "dry_allowed_length",
+    "dry_zakres": "dry_penalty_last_n",
+    "mirostat": "mirostat",
+    "mirostat_tau": "mirostat_tau",
+    "mirostat_eta": "mirostat_eta",
+    "typical_p": "typical_p",
+    "top_n_sigma": "top_n_sigma",
+    "dynatemp_zakres": "dynatemp_range",
+    "dynatemp_wykladnik": "dynatemp_exponent",
+}
+# Authors who store recommendations in the model file usually assume the penalty is off (1.0);
+# in that case the application's default 1.1 is not added.
 KARA_DLA_MODELU_Z_ZALECENIAMI = 1.0
 
-# Format pliku ustawień modeli z wersji 0.3: zapisywany dalej obok nowego, żeby starsza wersja
-# aplikacji odczytała plik.
+# Model settings file format from version 0.3: still written next to the new one, so that an older
+# version of the application can read the file.
 POLA_LADOWANIA_0_3 = ("warstwy_gpu", "kontekst", "watki", "flash_attention", "kv_cache_k", "kv_cache_v")
 ODPOWIEDZ_0_3 = {"temperatura": 0.8, "maks_dlugosc": -1, "top_k": 40, "top_p": 0.95, "min_p": 0.05,
                  "kara_powtorzen": 1.0, "seed": -1}
@@ -116,6 +155,15 @@ def _rozumowanie(nazwa, wartosc):
     return wartosc
 
 
+def _samplery(nazwa, wartosc):
+    if not isinstance(wartosc, list) or len(set(map(str, wartosc))) != len(wartosc):
+        raise BladUstawien(f"{nazwa}: oczekiwana lista nazw bez powtórzeń")
+    for s in wartosc:
+        if s not in SAMPLERY:
+            raise BladUstawien(f"{nazwa}: dozwolone nazwy: {', '.join(SAMPLERY)}")
+    return list(wartosc)
+
+
 def _wybor(nazwa, wartosc, dozwolone):
     if wartosc not in dozwolone:
         raise BladUstawien(f"{nazwa}: dozwolone wartości: {', '.join(dozwolone)}")
@@ -132,7 +180,7 @@ def _sprawdz_pola(dane, domyslne):
 
 
 def sprawdz_ladowanie(dane):
-    """Zwraca kompletne, poprawne ustawienia ładowania albo zgłasza BladUstawien."""
+    """Returns complete, valid load settings or raises BladUstawien."""
     u = _sprawdz_pola(dane, DOMYSLNE_LADOWANIE)
     warstwy = u["warstwy_gpu"]
     if warstwy not in ("auto", "all"):
@@ -153,11 +201,13 @@ def sprawdz_ladowanie(dane):
         "przesuwanie_kontekstu": _tak_nie("przesuwanie_kontekstu", u["przesuwanie_kontekstu"]),
         "rope_baza": _liczba("rope_baza", u["rope_baza"], 0, 1e9),
         "rope_skala": _liczba("rope_skala", u["rope_skala"], 0, 1000),
+        "limit_rozumowania": _liczba_calkowita("limit_rozumowania", u["limit_rozumowania"], -1, 10_000_000),
+        "kontekst_na_karcie": _tak_nie("kontekst_na_karcie", u["kontekst_na_karcie"]),
     }
 
 
 def sprawdz_odpowiedz(dane):
-    """Zwraca kompletne, poprawne ustawienia odpowiedzi albo zgłasza BladUstawien."""
+    """Returns complete, valid response settings or raises BladUstawien."""
     u = _sprawdz_pola(dane, DOMYSLNA_ODPOWIEDZ)
     maks = _liczba_calkowita("maks_dlugosc", u["maks_dlugosc"], -1, 10_000_000)
     if maks == 0:
@@ -171,6 +221,19 @@ def sprawdz_odpowiedz(dane):
         "kara_powtorzen": _liczba("kara_powtorzen", u["kara_powtorzen"], 0, 5),
         "zakres_kary": _liczba_calkowita("zakres_kary", u["zakres_kary"], -1, 10_000_000),
         "kara_obecnosci": _liczba("kara_obecnosci", u["kara_obecnosci"], 0, 2),
+        "kara_czestosci": _liczba("kara_czestosci", u["kara_czestosci"], 0, 2),
+        "dry_mnoznik": _liczba("dry_mnoznik", u["dry_mnoznik"], 0, 100),
+        "dry_podstawa": _liczba("dry_podstawa", u["dry_podstawa"], 1, 100),
+        "dry_dlugosc": _liczba_calkowita("dry_dlugosc", u["dry_dlugosc"], 1, 10000),
+        "dry_zakres": _liczba_calkowita("dry_zakres", u["dry_zakres"], -1, 10_000_000),
+        "mirostat": _liczba_calkowita("mirostat", u["mirostat"], 0, 2),
+        "mirostat_tau": _liczba("mirostat_tau", u["mirostat_tau"], 0, 100),
+        "mirostat_eta": _liczba("mirostat_eta", u["mirostat_eta"], 0, 1),
+        "typical_p": _liczba("typical_p", u["typical_p"], 0, 1),
+        "top_n_sigma": _liczba("top_n_sigma", u["top_n_sigma"], -1, 100),
+        "dynatemp_zakres": _liczba("dynatemp_zakres", u["dynatemp_zakres"], 0, 5),
+        "dynatemp_wykladnik": _liczba("dynatemp_wykladnik", u["dynatemp_wykladnik"], 0, 100),
+        "kolejnosc_samplerow": _samplery("kolejnosc_samplerow", u["kolejnosc_samplerow"]),
         "xtc_prawdopodobienstwo": _liczba("xtc_prawdopodobienstwo", u["xtc_prawdopodobienstwo"], 0, 1),
         "xtc_prog": _liczba("xtc_prog", u["xtc_prog"], 0, 1),
         "teksty_stopu": _teksty("teksty_stopu", u["teksty_stopu"]),
@@ -180,7 +243,7 @@ def sprawdz_odpowiedz(dane):
 
 
 def sprawdz_nadpisania(dane):
-    """Sprawdza wybrane pola ustawień odpowiedzi (te zmienione przez użytkownika); zwraca tylko je."""
+    """Validates selected response settings fields (those changed by the user); returns only them."""
     if not isinstance(dane, dict):
         raise BladUstawien("oczekiwany obiekt z ustawieniami")
     pelne = sprawdz_odpowiedz({**DOMYSLNA_ODPOWIEDZ, **dane})
@@ -188,7 +251,7 @@ def sprawdz_nadpisania(dane):
 
 
 def domyslna_odpowiedz(zalecenia):
-    """Wartości domyślne aplikacji dla modelu, zanim dojdą zalecenia z pliku i zmiany użytkownika."""
+    """The application's default values for a model, before the file's recommendations and the user's changes are applied."""
     domyslne = dict(DOMYSLNA_ODPOWIEDZ)
     if zalecenia:
         domyslne["kara_powtorzen"] = KARA_DLA_MODELU_Z_ZALECENIAMI
@@ -196,8 +259,8 @@ def domyslna_odpowiedz(zalecenia):
 
 
 def odpowiedz_modelu(nadpisania, zalecenia):
-    """Ustawienia odpowiedzi dla modelu i skąd pochodzi każde pole: zmiana użytkownika
-    ("twoje"), zalecenie z pliku modelu ("model") albo wartość domyślna aplikacji ("aplikacja")."""
+    """Response settings for a model and where each field comes from: the user's change
+    ("twoje"), a recommendation from the model file ("model") or the application's default ("aplikacja")."""
     wartosci = {**domyslna_odpowiedz(zalecenia), **zalecenia, **nadpisania}
     zrodla = {pole: "twoje" if pole in nadpisania else "model" if pole in zalecenia else "aplikacja"
               for pole in DOMYSLNA_ODPOWIEDZ}
@@ -209,7 +272,7 @@ def _liczba_tekstem(w):
 
 
 def argumenty_llama_server(sciezka_modelu, ladowanie, port):
-    """Argumenty dla llama-server (bez nazwy programu). Serwer słucha tylko na 127.0.0.1."""
+    """Arguments for llama-server (without the program name). The server listens only on 127.0.0.1."""
     dodatkowe = []
     if ladowanie["paczka"] != DOMYSLNE_LADOWANIE["paczka"]:
         dodatkowe += ["-b", str(ladowanie["paczka"])]
@@ -223,6 +286,10 @@ def argumenty_llama_server(sciezka_modelu, ladowanie, port):
         dodatkowe += ["--rope-freq-base", _liczba_tekstem(ladowanie["rope_baza"])]
     if ladowanie["rope_skala"] > 0:
         dodatkowe += ["--rope-freq-scale", _liczba_tekstem(ladowanie["rope_skala"])]
+    if ladowanie["limit_rozumowania"] != -1:
+        dodatkowe += ["--reasoning-budget", str(ladowanie["limit_rozumowania"])]
+    if not ladowanie["kontekst_na_karcie"]:
+        dodatkowe += ["--no-kv-offload"]
     return [
         "-m", str(sciezka_modelu),
         "--host", "127.0.0.1",
@@ -234,12 +301,14 @@ def argumenty_llama_server(sciezka_modelu, ladowanie, port):
         "-fa", ladowanie["flash_attention"],
         "-ctk", ladowanie["kv_cache_k"],
         "-ctv", ladowanie["kv_cache_v"],
+        # at this level the log says how many of the model's layers went to the graphics card
+        "-lv", "4",
         *dodatkowe,
     ]
 
 
 def parametry_zapytania(odpowiedz):
-    """Parametry zapytania do /v1/chat/completions; -1 oznacza wartość serwera, więc je pomijamy."""
+    """Request parameters for /v1/chat/completions; -1 means the server's value, so it is omitted."""
     p = {
         "temperature": odpowiedz["temperatura"],
         "top_k": odpowiedz["top_k"],
@@ -251,13 +320,18 @@ def parametry_zapytania(odpowiedz):
         "xtc_probability": odpowiedz["xtc_prawdopodobienstwo"],
         "xtc_threshold": odpowiedz["xtc_prog"],
     }
+    for pole, nazwa in PARAMETRY_DODATKOWE.items():
+        if odpowiedz[pole] != DOMYSLNA_ODPOWIEDZ[pole]:
+            p[nazwa] = odpowiedz[pole]
+    if odpowiedz["kolejnosc_samplerow"]:
+        p["samplers"] = list(odpowiedz["kolejnosc_samplerow"])
     if odpowiedz["teksty_stopu"]:
         p["stop"] = list(odpowiedz["teksty_stopu"])
     if odpowiedz["maks_dlugosc"] != -1:
         p["max_tokens"] = odpowiedz["maks_dlugosc"]
     if odpowiedz["seed"] != -1:
         p["seed"] = odpowiedz["seed"]
-    # przekazywane do szablonu rozmowy modelu (enable_thinking, reasoning_effort)
+    # passed to the model's chat template (enable_thinking, reasoning_effort)
     if odpowiedz["rozumowanie"] == ROZUMOWANIE_WYLACZONE:
         p["chat_template_kwargs"] = {"enable_thinking": False}
     elif odpowiedz["rozumowanie"]:
@@ -286,7 +360,7 @@ def _sciezka(katalog_aplikacji, wartosc):
 
 
 def wczytaj_ustawienia(katalog_aplikacji):
-    """Czyta ustawienia.json; przy pierwszym uruchomieniu tworzy go z wartościami domyślnymi."""
+    """Reads ustawienia.json; on the first run creates it with default values."""
     plik = katalog_aplikacji / PLIK_USTAWIEN
     if not plik.exists():
         domyslne = {
@@ -326,6 +400,26 @@ def wczytaj_ustawienia(katalog_aplikacji):
     )
 
 
+def zmien_katalog_modeli(katalog_aplikacji, wartosc):
+    """Writes a new models directory to ustawienia.json (the other fields stay as they are) and
+    returns the settings read again. The directory must exist."""
+    if not isinstance(wartosc, str) or not wartosc.strip() or len(wartosc) > 1000:
+        raise BladUstawien("katalog_modeli: oczekiwana ścieżka folderu")
+    wartosc = wartosc.strip().strip('"')
+    try:
+        istnieje = _sciezka(katalog_aplikacji, wartosc).is_dir()
+    except (OSError, ValueError):
+        istnieje = False
+    if not istnieje:
+        raise BladUstawien(f"Nie ma folderu {wartosc}.")
+    plik = katalog_aplikacji / PLIK_USTAWIEN
+    wczytaj_ustawienia(katalog_aplikacji)  # creates the file on the first run, rejects a damaged one
+    dane = json.loads(plik.read_text(encoding="utf-8"))
+    dane["katalog_modeli"] = wartosc
+    zapisz_json_atomowo(plik, dane)
+    return wczytaj_ustawienia(katalog_aplikacji)
+
+
 def zapisz_json_atomowo(plik, dane):
     tymczasowy = plik.with_name(plik.name + ".tmp")
     tymczasowy.write_text(json.dumps(dane, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -333,10 +427,10 @@ def zapisz_json_atomowo(plik, dane):
 
 
 class UstawieniaModeli:
-    """Ustawienia zapisywane przez aplikację. Uszkodzony plik jest odkładany obok, nie blokuje startu.
+    """Settings written by the application. A damaged file is moved aside and does not block startup.
 
-    W pliku: "profile" (dla każdego modelu ustawienia ładowania i zmienione przez użytkownika
-    ustawienia odpowiedzi), "instrukcja_domyslna" oraz "modele" i "odpowiedz" w formacie wersji 0.3.
+    In the file: "profile" (for each model, the load settings and the response settings changed by
+    the user), "instrukcja_domyslna", and "modele" and "odpowiedz" in the version 0.3 format.
     """
 
     def __init__(self, plik):
@@ -350,14 +444,20 @@ class UstawieniaModeli:
                 os.replace(plik, plik.with_name(plik.name + ".uszkodzony"))
 
     @staticmethod
-    def _wczytaj(surowe):
+    def _znane(dane, domyslne):
+        # fields added by a newer version of the application are skipped, not treated as damage
+        return {k: v for k, v in dane.items() if k in domyslne} if isinstance(dane, dict) else dane
+
+    @classmethod
+    def _wczytaj(cls, surowe):
         profile = {}
         if "profile" in surowe:
             for model, p in surowe["profile"].items():
-                profile[str(model)] = {"ladowanie": sprawdz_ladowanie(p.get("ladowanie", {})),
-                                       "odpowiedz": sprawdz_nadpisania(p.get("odpowiedz", {}))}
+                profile[str(model)] = {
+                    "ladowanie": sprawdz_ladowanie(cls._znane(p.get("ladowanie", {}), DOMYSLNE_LADOWANIE)),
+                    "odpowiedz": sprawdz_nadpisania(cls._znane(p.get("odpowiedz", {}), DOMYSLNA_ODPOWIEDZ))}
         else:
-            # plik z wersji 0.3: wspólne ustawienia odpowiedzi; zmienione pola przechodzą do modeli
+            # file from version 0.3: shared response settings; changed fields are carried over to the models
             wspolne = sprawdz_nadpisania(surowe.get("odpowiedz", {}))
             zmienione = {k: v for k, v in wspolne.items() if ODPOWIEDZ_0_3.get(k) != v}
             for model, ladowanie in surowe.get("modele", {}).items():
@@ -371,7 +471,10 @@ class UstawieniaModeli:
     def _zapisz(self):
         profile = self._dane["profile"]
         zgodne_0_3 = {m: {k: p["ladowanie"][k] for k in POLA_LADOWANIA_0_3} for m, p in profile.items()}
-        zapisz_json_atomowo(self._plik, {**self._dane, "modele": zgodne_0_3,
+        do_pliku = {m: {**p, "ladowanie": {k: v for k, v in p["ladowanie"].items()
+                                           if k not in POLA_LADOWANIA_OD_0_7 or v != DOMYSLNE_LADOWANIE[k]}}
+                    for m, p in profile.items()}
+        zapisz_json_atomowo(self._plik, {**self._dane, "profile": do_pliku, "modele": zgodne_0_3,
                                          "odpowiedz": dict(ODPOWIEDZ_0_3)})
 
     def _profil(self, model):
@@ -398,7 +501,7 @@ class UstawieniaModeli:
             self._zapisz()
 
     def zmien_nadpisania(self, model, zmiany):
-        """Zmienia tylko podane pola; None usuwa zmianę pola (wraca wartość zalecana)."""
+        """Changes only the given fields; None removes the change to a field (the recommended value returns)."""
         if not isinstance(zmiany, dict):
             raise BladUstawien("oczekiwany obiekt ze zmianami")
         nieznane = set(zmiany) - set(DOMYSLNA_ODPOWIEDZ)

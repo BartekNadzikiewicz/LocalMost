@@ -1,10 +1,10 @@
-"""Odczyt z nagłówka pliku GGUF: ustawień odpowiedzi zalecanych przez autora modelu i opcji
-rozumowania, które obsługuje szablon rozmowy modelu.
+"""Reading from the GGUF file header: response settings recommended by the model's author and the
+reasoning options supported by the model's chat template.
 
-Autor modelu może zapisać w pliku klucze general.sampling.* (te same, które czyta llama.cpp).
-Szablon rozmowy (tokenizer.chat_template) pokazuje, czy model przyjmuje enable_thinking
-i reasoning_effort. Czytany jest tylko nagłówek z metadanymi; uszkodzony albo nietypowy plik
-daje pusty wynik.
+The model's author can store general.sampling.* keys in the file (the same ones llama.cpp reads).
+The chat template (tokenizer.chat_template) shows whether the model accepts enable_thinking
+and reasoning_effort. Only the metadata header is read; a damaged or unusual file
+gives an empty result.
 """
 
 import functools
@@ -31,7 +31,7 @@ _KOLEJNOSC_POZIOMOW = ("none", "minimal", "low", "medium", "high", "xhigh", "max
 _POZIOMY_GDY_NIEZNANE = ("low", "medium", "high")
 _NAZWA = r"['\"]([a-z][a-z0-9_-]{0,19})['\"]"
 
-# typ GGUF -> format struct (little-endian)
+# GGUF type -> struct format (little-endian)
 _PROSTE = {0: "<B", 1: "<b", 2: "<H", 3: "<h", 4: "<I", 5: "<i", 6: "<f", 7: "<?",
            10: "<Q", 11: "<q", 12: "<d"}
 _TEKST, _TABLICA = 8, 9
@@ -100,7 +100,7 @@ def _metadane(sciezka):
             raise _Blad("to nie jest plik GGUF")
         if c.liczba("<I") not in (2, 3):
             raise _Blad("nieobsługiwana wersja GGUF")
-        c.liczba("<Q")  # liczba tensorów
+        c.liczba("<Q")  # number of tensors
         wpisy = c.liczba("<Q")
         if wpisy > _MAKS_WPISOW:
             raise _Blad("za dużo metadanych")
@@ -122,12 +122,12 @@ def _na_liczbe(pole, w):
         if w != int(w):
             raise ValueError(pole)
         return int(w)
-    return float(f"{w:.6g}")  # float32 z pliku: 0.6 zamiast 0.6000000238
+    return float(f"{w:.6g}")  # float32 from the file: 0.6 instead of 0.6000000238
 
 
 def opcje_rozumowania(szablon):
-    """Co szablon rozmowy pozwala ustawić: poziomy rozumowania (reasoning_effort), poziom
-    domyślny szablonu i czy rozumowanie da się wyłączyć (enable_thinking)."""
+    """What the chat template allows to set: reasoning levels (reasoning_effort), the template's
+    default level and whether reasoning can be turned off (enable_thinking)."""
     if not isinstance(szablon, str) or not szablon:
         return dict(BRAK_ROZUMOWANIA)
     poziomy, domyslny = set(), None
@@ -141,7 +141,7 @@ def opcje_rozumowania(szablon):
         if m:
             domyslny = m.group(1)
         if not poziomy:
-            # szablon wstawia poziom do tekstu bez listy dozwolonych wartości
+            # the template inserts the level into the text without a list of allowed values
             poziomy.update(_POZIOMY_GDY_NIEZNANE)
         if domyslny:
             poziomy.add(domyslny)
@@ -175,18 +175,18 @@ def _z_pliku(sciezka):
 
 
 def zalecenia(sciezka):
-    """Ustawienia odpowiedzi zalecane w pliku modelu, pod nazwami pól aplikacji; {} gdy brak."""
+    """Response settings recommended in the model file, under the application's field names; {} when none."""
     return dict(_z_pliku(sciezka)[0])
 
 
 def rozumowanie(sciezka):
-    """Opcje rozumowania z szablonu rozmowy w pliku modelu (zob. opcje_rozumowania)."""
+    """Reasoning options from the chat template in the model file (see opcje_rozumowania)."""
     opcje = _z_pliku(sciezka)[1]
     return {**opcje, "poziomy": list(opcje["poziomy"])}
 
 
 def dozwolone_rozumowanie(wartosc, opcje):
-    """Czy ustawienie rozumowania pasuje do szablonu rozmowy modelu."""
+    """Whether the reasoning setting matches the model's chat template."""
     if wartosc == "":
         return True
     if wartosc == ROZUMOWANIE_WYLACZONE:

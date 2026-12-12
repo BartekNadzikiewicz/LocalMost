@@ -57,12 +57,23 @@ class TestUstawieniaLadowania(unittest.TestCase):
                                   "przesuwanie_kontekstu": True, "rope_baza": 1000000,
                                   "rope_skala": 0.25})
         args = k.argumenty_llama_server(Path("m.gguf"), u, 8766)
-        self.assertEqual(args[args.index("-ctv") + 2:], [
+        self.assertEqual(args[args.index("-lv") + 2:], [
             "-b", "512", "-lm", "mmap+mlock", "--n-cpu-moe", "10", "--context-shift",
             "--rope-freq-base", "1e+06", "--rope-freq-scale", "0.25",
         ])
         domyslne = k.argumenty_llama_server(Path("m.gguf"), k.DOMYSLNE_LADOWANIE, 8766)
-        self.assertEqual(domyslne[-2:], ["-ctv", "f16"])
+        self.assertEqual(domyslne[-4:], ["-ctv", "f16", "-lv", "4"])
+
+    def test_limit_rozumowania_i_pamiec_kontekstu(self):
+        u = k.sprawdz_ladowanie({"limit_rozumowania": 2000, "kontekst_na_karcie": False})
+        args = k.argumenty_llama_server(Path("m.gguf"), u, 8766)
+        self.assertEqual(args[args.index("-lv") + 2:], ["--reasoning-budget", "2000", "--no-kv-offload"])
+        u = k.sprawdz_ladowanie({"limit_rozumowania": 0})
+        self.assertIn("--reasoning-budget", k.argumenty_llama_server(Path("m.gguf"), u, 8766))
+        for z in ({"limit_rozumowania": -2}, {"limit_rozumowania": 1.5}, {"kontekst_na_karcie": "nie"}):
+            with self.subTest(z=z):
+                with self.assertRaises(k.BladUstawien):
+                    k.sprawdz_ladowanie(z)
 
     def test_argumenty_llama_server(self):
         u = k.sprawdz_ladowanie({"warstwy_gpu": 20, "kontekst": 8192, "watki": 6,
@@ -72,6 +83,7 @@ class TestUstawieniaLadowania(unittest.TestCase):
         self.assertEqual(args, [
             "-m", "m.gguf", "--host", "127.0.0.1", "--port", "8766", "--no-webui",
             "-ngl", "20", "-c", "8192", "-t", "6", "-fa", "on", "-ctk", "q8_0", "-ctv", "q8_0",
+            "-lv", "4",
         ])
 
 
@@ -110,6 +122,32 @@ class TestUstawieniaOdpowiedzi(unittest.TestCase):
         p = k.parametry_zapytania(k.sprawdz_odpowiedz({"teksty_stopu": ["###", "Użytkownik:"]}))
         self.assertEqual(p["stop"], ["###", "Użytkownik:"])
 
+    def test_nowe_sposoby_losowania_tylko_po_zmianie(self):
+        p = k.parametry_zapytania(k.sprawdz_odpowiedz({}))
+        for nazwa in list(k.PARAMETRY_DODATKOWE.values()) + ["samplers"]:
+            self.assertNotIn(nazwa, p)
+        p = k.parametry_zapytania(k.sprawdz_odpowiedz({
+            "kara_czestosci": 0.4, "dry_mnoznik": 0.8, "dry_podstawa": 2, "dry_dlugosc": 3, "dry_zakres": -1,
+            "mirostat": 2, "mirostat_tau": 4, "mirostat_eta": 0.2, "typical_p": 0.9, "top_n_sigma": 1.5,
+            "dynatemp_zakres": 0.5, "dynatemp_wykladnik": 1.2,
+            "kolejnosc_samplerow": ["top_k", "temperature"]}))
+        self.assertEqual({n: p[n] for n in k.PARAMETRY_DODATKOWE.values()}, {
+            "frequency_penalty": 0.4, "dry_multiplier": 0.8, "dry_base": 2.0, "dry_allowed_length": 3,
+            "dry_penalty_last_n": -1, "mirostat": 2, "mirostat_tau": 4.0, "mirostat_eta": 0.2,
+            "typical_p": 0.9, "top_n_sigma": 1.5, "dynatemp_range": 0.5, "dynatemp_exponent": 1.2})
+        self.assertEqual(p["samplers"], ["top_k", "temperature"])
+
+    def test_nowe_sposoby_losowania_zakresy(self):
+        zle = [{"kara_czestosci": 3}, {"dry_mnoznik": -1}, {"dry_podstawa": 0.5}, {"dry_dlugosc": 0},
+               {"dry_zakres": -2}, {"mirostat": 3}, {"mirostat": 1.5}, {"mirostat_eta": 2}, {"typical_p": 1.1},
+               {"top_n_sigma": -2}, {"dynatemp_zakres": 6}, {"kolejnosc_samplerow": "top_k"},
+               {"kolejnosc_samplerow": ["top_k", "top_k"]}, {"kolejnosc_samplerow": ["nieznany"]},
+               {"kolejnosc_samplerow": [["top_k"]]}]
+        for z in zle:
+            with self.subTest(z=z):
+                with self.assertRaises(k.BladUstawien):
+                    k.sprawdz_odpowiedz(z)
+
     def test_nadpisania_tylko_podane_pola(self):
         self.assertEqual(k.sprawdz_nadpisania({"temperatura": "0,3"}), {"temperatura": 0.3})
         self.assertEqual(k.sprawdz_nadpisania({}), {})
@@ -127,7 +165,7 @@ class TestUstawieniaOdpowiedzi(unittest.TestCase):
         self.assertEqual(set(zrodla), set(k.DOMYSLNA_ODPOWIEDZ))
 
     def test_kara_dla_modelu_z_zaleceniami_autora(self):
-        # autor podał zalecenia bez kary: domyślne 1.1 aplikacji nie jest dokładane
+        # the author gave recommendations without a penalty: the application's default 1.1 is not added
         wartosci, zrodla = k.odpowiedz_modelu({}, {"temperatura": 1.0})
         self.assertEqual((wartosci["kara_powtorzen"], zrodla["kara_powtorzen"]), (1.0, "aplikacja"))
         self.assertEqual(k.odpowiedz_modelu({}, {})[0]["kara_powtorzen"], 1.1)
@@ -213,7 +251,7 @@ class TestPliki(unittest.TestCase):
             self.assertFalse((Path(d) / "ustawienia_modeli.json.uszkodzony").exists())
 
     def test_zapisany_plik_czyta_wersja_0_3(self):
-        """Powrót do wersji 0.3.0 nie może odłożyć pliku jako uszkodzonego."""
+        """Going back to version 0.3.0 must not move the file aside as damaged."""
         repo = Path(__file__).resolve().parent.parent
         try:
             kod = subprocess.run(["git", "-C", str(repo), "show", "v0.3.0:localmost/konfiguracja.py"],
@@ -254,6 +292,52 @@ class TestPliki(unittest.TestCase):
             u = k.UstawieniaModeli(Path(d) / "ustawienia_modeli.json")
             with self.assertRaises(k.BladUstawien):
                 u.ustaw_instrukcje_domyslna(5)
+
+    def test_nowe_pola_ladowania_w_pliku_tylko_po_zmianie(self):
+        # as long as the new options are not used, version 0.7 can still read the file
+        with tempfile.TemporaryDirectory() as d:
+            plik = Path(d) / "ustawienia_modeli.json"
+            u = k.UstawieniaModeli(plik)
+            u.ustaw_ladowanie("a.gguf", k.sprawdz_ladowanie({"kontekst": 2048}))
+            w_pliku = json.loads(plik.read_text(encoding="utf-8"))["profile"]["a.gguf"]["ladowanie"]
+            self.assertEqual(set(w_pliku), set(k.DOMYSLNE_LADOWANIE) - set(k.POLA_LADOWANIA_OD_0_7))
+            u.ustaw_ladowanie("a.gguf", k.sprawdz_ladowanie({"limit_rozumowania": 500,
+                                                               "kontekst_na_karcie": False}))
+            w_pliku = json.loads(plik.read_text(encoding="utf-8"))["profile"]["a.gguf"]["ladowanie"]
+            self.assertEqual((w_pliku["limit_rozumowania"], w_pliku["kontekst_na_karcie"]), (500, False))
+            ponownie = k.UstawieniaModeli(plik).ladowanie("a.gguf")
+            self.assertEqual((ponownie["limit_rozumowania"], ponownie["kontekst_na_karcie"]), (500, False))
+
+    def test_pola_z_nowszej_wersji_sa_pomijane(self):
+        with tempfile.TemporaryDirectory() as d:
+            plik = Path(d) / "ustawienia_modeli.json"
+            plik.write_text(json.dumps({"profile": {"a.gguf": {
+                "ladowanie": {"kontekst": 2048, "pole_z_przyszlosci": 1},
+                "odpowiedz": {"temperatura": 0.3, "inne_z_przyszlosci": [1]}}},
+                "instrukcja_domyslna": ""}), encoding="utf-8")
+            u = k.UstawieniaModeli(plik)
+            self.assertEqual(u.ladowanie("a.gguf")["kontekst"], 2048)
+            self.assertEqual(u.nadpisania("a.gguf"), {"temperatura": 0.3})
+            self.assertFalse((Path(d) / "ustawienia_modeli.json.uszkodzony").exists())
+
+    def test_zmiana_katalogu_modeli(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "nowe modele").mkdir()
+            (d / "ustawienia.json").write_text(json.dumps({
+                "llama_server": "C:/llama/llama-server.exe", "katalog_modeli": "modele", "port": 9001,
+                "port_modelu": 9002}), encoding="utf-8")
+            u = k.zmien_katalog_modeli(d, f' "{d / "nowe modele"}" ')
+            self.assertEqual(u.katalog_modeli, d / "nowe modele")
+            w_pliku = json.loads((d / "ustawienia.json").read_text(encoding="utf-8"))
+            self.assertEqual(w_pliku, {"llama_server": "C:/llama/llama-server.exe",
+                                       "katalog_modeli": str(d / "nowe modele"), "port": 9001,
+                                       "port_modelu": 9002})
+            for zle in (str(d / "nie ma"), "", "   ", None, 5, str(d / "ustawienia.json"), "x" * 1001):
+                with self.subTest(zle=zle):
+                    with self.assertRaises(k.BladUstawien):
+                        k.zmien_katalog_modeli(d, zle)
+            self.assertEqual(k.wczytaj_ustawienia(d).katalog_modeli, d / "nowe modele")
 
     def test_uszkodzony_plik_modeli_nie_blokuje_startu(self):
         with tempfile.TemporaryDirectory() as d:

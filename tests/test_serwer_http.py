@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -90,8 +91,17 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(r.status, 200)
         self.assertIn(b"LocalMost", cialo)
         self.assertIn("default-src 'self'", r.getheader("Content-Security-Policy"))
-        for plik in ("/app.js", "/style.css"):
-            self.assertEqual(self.zapytaj("GET", plik)[0].status, 200)
+
+    def test_strony_dostaja_swoje_pliki(self):
+        for strona in ("/", "/instrukcja"):
+            r, cialo = self.zapytaj("GET", strona)
+            self.assertEqual(r.status, 200)
+            self.assertIn("default-src 'self'", r.getheader("Content-Security-Policy"))
+            pliki = re.findall(r'<(?:script src|link rel="stylesheet" href)="([^"]+)"', cialo.decode("utf-8"))
+            self.assertTrue(pliki)
+            for plik in pliki:
+                with self.subTest(strona=strona, plik=plik):
+                    self.assertEqual(self.zapytaj("GET", plik)[0].status, 200)
 
     def test_inne_pliki_niedostepne(self):
         for sciezka in ("/ustawienia.json", "/../ustawienia.json", "/web/index.html", "/x"):
@@ -139,10 +149,77 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(modele["modele"][0]["ladowanie"]["warstwy_gpu"], 12)
         log = (self.katalog / "logi" / "llama-server.log").read_text(encoding="utf-8")
         self.assertIn("-ngl 12 -c 2048", log)
+        _, stan = self.json("GET", "/api/stan")
+        self.assertEqual(stan["model"]["warstwy"], {"na_karcie": 12, "wszystkie": 31})
         kod, _ = self.json("POST", "/api/model/zwolnij", {})
         self.assertEqual(kod, 200)
         _, stan = self.json("GET", "/api/stan")
         self.assertEqual(stan["model"]["stan"], "brak")
+
+    def test_zmiana_folderu_modeli(self):
+        inny = self.katalog / "inne modele" / "ktos"
+        inny.mkdir(parents=True)
+        (inny / "Drugi-Q8_0.gguf").write_bytes(b"gguf")
+        kod, dane = self.json("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "nie ma")})
+        self.assertEqual(kod, 400)
+        self.assertIn("Nie ma folderu", dane["blad"])
+        _, modele = self.json("GET", "/api/modele")
+        self.assertEqual(len(modele["modele"]), 2)  # the list has not changed
+        kod, dane = self.json("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "inne modele")})
+        self.assertEqual((kod, dane["katalog_modeli"]), (200, str(self.katalog / "inne modele")))
+        _, modele = self.json("GET", "/api/modele")
+        self.assertEqual([m["id"] for m in modele["modele"]], ["ktos/Drugi-Q8_0.gguf"])
+        _, stan = self.json("GET", "/api/stan")
+        self.assertEqual(stan["katalog_modeli"], str(self.katalog / "inne modele"))
+        w_pliku = json.loads((self.katalog / "ustawienia.json").read_text(encoding="utf-8"))
+        self.assertEqual(w_pliku["katalog_modeli"], str(self.katalog / "inne modele"))
+        self.assertEqual(w_pliku["llama_server"], "")  # the other fields stay as they were
+        # a loaded model that is not in the new folder is unloaded
+        self.json("POST", "/api/model/zaladuj", {"model": "ktos/Drugi-Q8_0.gguf", "ladowanie": {}})
+        self.czekaj_na_model()
+        (self.katalog / "kopia" / "ktos").mkdir(parents=True)
+        (self.katalog / "kopia" / "ktos" / "Drugi-Q8_0.gguf").write_bytes(b"gguf")
+        kod, dane = self.json("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "kopia")})
+        self.assertEqual((kod, dane["model"]["stan"]), (200, "gotowy"))  # the same model is there too
+        kod, dane = self.json("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "modele")})
+        self.assertEqual((kod, dane["model"]["stan"]), (200, "brak"))
+        self.json("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "inne modele")})
+        # a request from another site cannot change the folder
+        r, _ = self.zapytaj("PUT", "/api/katalog-modeli", {"sciezka": str(self.katalog / "modele")},
+                            naglowki={"Origin": "http://zla-strona.example"})
+        self.assertEqual(r.status, 403)
+
+    def test_podglad_strony_z_odpowiedzi(self):
+        strona = "<!doctype html><title>x</title><script>document.title = 'ą'</script>"
+        kod, dane = self.json("POST", "/api/podglad", {"tresc": strona, "rodzaj": "html"})
+        self.assertEqual(kod, 200)
+        self.assertTrue(dane["adres"].startswith("/podglad/"))
+        r, cialo = self.zapytaj("GET", dane["adres"])
+        self.assertEqual((r.status, cialo.decode("utf-8")), (200, strona))
+        self.assertEqual(r.getheader("Content-Type"), "text/html; charset=utf-8")
+        csp = r.getheader("Content-Security-Policy")
+        # the page gets an origin of its own and cannot connect to anything, including this application
+        self.assertIn("sandbox allow-scripts;", csp)
+        self.assertIn("default-src 'none'", csp)
+        self.assertNotIn("connect-src", csp)
+        self.assertNotIn("allow-same-origin", csp)
+        self.assertEqual(r.getheader("X-Content-Type-Options"), "nosniff")
+        kod, dane_svg = self.json("POST", "/api/podglad", {"tresc": "<svg/>", "rodzaj": "svg"})
+        r, _ = self.zapytaj("GET", dane_svg["adres"])
+        self.assertEqual(r.getheader("Content-Type"), "image/svg+xml; charset=utf-8")
+        r, _ = self.zapytaj("GET", "/podglad/nie-ma-takiego")
+        self.assertEqual(r.status, 404)
+        for zle in ({"tresc": strona, "rodzaj": "pdf"}, {"tresc": 5, "rodzaj": "html"}, {"rodzaj": "html"}, []):
+            with self.subTest(zle=zle):
+                self.assertEqual(self.json("POST", "/api/podglad", zle)[0], 400)
+        r, _ = self.zapytaj("POST", "/api/podglad", {"tresc": strona, "rodzaj": "html"},
+                            naglowki={"Origin": "http://zla-strona.example"})
+        self.assertEqual(r.status, 403)
+        # only the most recent previews are kept
+        for _ in range(8):
+            self.json("POST", "/api/podglad", {"tresc": "<p>nowszy</p>", "rodzaj": "html"})
+        r, _ = self.zapytaj("GET", dane["adres"])
+        self.assertEqual(r.status, 404)
 
     def test_czat_bez_modelu(self):
         kod, dane = self.json("POST", "/api/czat", {"wiadomosci": [{"rola": "user", "tresc": "x"}]})
@@ -175,12 +252,32 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(wyslane["max_tokens"], 100)
         self.assertEqual(wyslane["seed"], 5)
         self.assertEqual(wyslane["stop"], ["###"])
-        self.assertEqual(wyslane["top_k"], 20)  # zalecenie z pliku modelu
-        # model ma zalecenia autora bez kary, więc kara wyłączona zamiast domyślnego 1.1 aplikacji
+        self.assertEqual(wyslane["top_k"], 20)  # recommendation from the model file
+        # the model has the author's recommendations without a penalty, so the penalty is off instead of the application's default 1.1
         self.assertEqual(wyslane["repeat_penalty"], 1.0)
         self.assertEqual(wyslane["repeat_last_n"], 64)
         self.assertEqual(wyslane["presence_penalty"], 0.0)
         self.assertNotIn("chat_template_kwargs", wyslane)
+        self.assertIs(wyslane["timings_per_token"], True)
+        self.assertEqual(r.getheader("X-Teksty-Zatrzymania"), "tak")
+
+    def test_stan_podaje_kontekst_i_czat_bez_tekstow_zatrzymania(self):
+        self.json("POST", "/api/model/zaladuj",
+                  {"model": "autor/repo/Maly-Q4_K_M.gguf", "ladowanie": {"kontekst": 8192}})
+        stan = self.czekaj_na_model()
+        self.assertEqual(stan["model"]["kontekst"], 8192)
+        r, _ = self.zapytaj("POST", "/api/czat", {"wiadomosci": [{"rola": "user", "tresc": "x"}]})
+        self.assertEqual(r.getheader("X-Teksty-Zatrzymania"), "nie")
+
+    def test_za_dluga_rozmowa_daje_zrozumialy_blad(self):
+        self.json("POST", "/api/model/zaladuj",
+                  {"model": "autor/repo/Maly-Q4_K_M.gguf", "ladowanie": {"kontekst": 256}})
+        self.czekaj_na_model()
+        kod, dane = self.json("POST", "/api/czat", {"wiadomosci": [{"rola": "user", "tresc": "za-dlugie"}]})
+        self.assertEqual(kod, 502)
+        self.assertIn("631 tokenów", dane["blad"])
+        self.assertIn("256 tokenów", dane["blad"])
+        self.assertIn("Długość kontekstu", dane["blad"])
 
     def test_czat_przekazuje_rozumowanie(self):
         self.json("POST", "/api/model/zaladuj", {"model": "Zalecenia.gguf", "ladowanie": {}})
@@ -205,10 +302,10 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(dane["domyslne"]["kara_powtorzen"], 1.0)
         def zmien(zmiany, model="Zalecenia.gguf"):
             return self.json("PUT", "/api/odpowiedz", {"model": model, "zmiany": zmiany})[0]
-        self.assertEqual(zmien({"rozumowanie": "xhigh"}), 400)  # spoza listy szablonu
+        self.assertEqual(zmien({"rozumowanie": "xhigh"}), 400)  # not on the template's list
         self.assertEqual(zmien({"rozumowanie": "low"}), 200)
         self.assertEqual(zmien({"rozumowanie": None}), 200)
-        # model bez szablonu z rozumowaniem: tylko ustawienie domyślne
+        # model without a template with reasoning: only the default setting
         kod, dane = self.json("GET", "/api/odpowiedz?model=autor/repo/Maly-Q4_K_M.gguf")
         self.assertEqual(dane["rozumowanie"], {"poziomy": [], "domyslny": None, "wylaczanie": False})
         self.assertEqual(dane["domyslne"]["kara_powtorzen"], 1.1)
@@ -242,7 +339,7 @@ class TestSerwerHttp(unittest.TestCase):
         self.assertEqual(kod, 200)
         self.assertEqual((dane["wartosci"]["temperatura"], dane["zrodla"]["temperatura"]),
                          (0.2, "twoje"))
-        _, dane = zmien({"maks_dlugosc": 30})  # osobna zmiana nie kasuje poprzedniej
+        _, dane = zmien({"maks_dlugosc": 30})  # a separate change does not clear the previous one
         self.assertEqual((dane["wartosci"]["temperatura"], dane["wartosci"]["maks_dlugosc"]),
                          (0.2, 30))
         _, inny = self.json("GET", "/api/odpowiedz?model=autor%2Frepo%2FMaly-Q4_K_M.gguf")

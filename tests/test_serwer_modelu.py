@@ -44,10 +44,13 @@ class TestSerwerModelu(unittest.TestCase):
         stan = czekaj_na(self.serwer, {"gotowy"})
         self.assertEqual(stan["model"], "m.gguf")
         self.assertEqual(stan["ladowanie"], DOMYSLNE_LADOWANIE)
+        self.assertEqual(stan["kontekst"], DOMYSLNE_LADOWANIE["kontekst"])  # read from llama-server
+        self.assertEqual(stan["warstwy"], {"na_karcie": 31, "wszystkie": 31})  # read from its log
         log = (self.katalog / "logi" / "llama-server.log").read_text(encoding="utf-8")
         self.assertIn("--host 127.0.0.1", log)
         self.serwer.zwolnij()
         self.assertEqual(self.serwer.stan()["stan"], "brak")
+        self.assertIsNone(self.serwer.stan()["kontekst"])
 
     def test_blad_ladowania_pokazuje_koncowke_logu(self):
         self.serwer.zaladuj(FALSZYWY, Path("zepsuty.gguf"), "zepsuty.gguf", DOMYSLNE_LADOWANIE)

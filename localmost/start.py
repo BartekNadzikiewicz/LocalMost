@@ -1,4 +1,4 @@
-"""Uruchamianie aplikacji z konsolą (uruchom.py) albo bez okna (Uruchom LocalMost.pyw)."""
+"""Starting the application with a console (uruchom.py) or without a window (Uruchom LocalMost.pyw)."""
 
 import http.client
 import json
@@ -19,7 +19,7 @@ MAKS_ROZMIAR_LOGU = 1_000_000
 
 
 def _okno_bledu(tekst):
-    """Okno z komunikatem błędu; tylko Windows (bez okna konsoli nie ma gdzie pokazać błędu)."""
+    """A message box with the error; Windows only (without a console window there is nowhere else to show the error)."""
     if os.name != "nt":
         return
     import ctypes
@@ -27,7 +27,7 @@ def _okno_bledu(tekst):
 
 
 class Wyjscie:
-    """Komunikaty aplikacji: do konsoli (jeśli jest) i do logi/localmost.log; błędy bez konsoli także w oknie."""
+    """Application messages: to the console (if there is one) and to logi/localmost.log; without a console, errors also in a message box."""
 
     def __init__(self, plik_logu, bez_okna):
         self._plik = plik_logu
@@ -62,7 +62,7 @@ class Wyjscie:
 
 
 def dziala_juz(port):
-    """True, gdy na porcie działa już LocalMost (a nie inny program)."""
+    """True when LocalMost (and not another program) is already running on the port."""
     try:
         p = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
         p.request("GET", "/api/stan", headers={"Host": f"127.0.0.1:{port}"})
@@ -79,7 +79,7 @@ def _przerwij(*_):
 
 
 def uruchom(katalog, wyjscie, otworz_przegladarke=True):
-    """Uruchamia aplikację i czeka do zamknięcia. Zwraca kod wyjścia programu."""
+    """Starts the application and waits until it is closed. Returns the program's exit code."""
     try:
         ustawienia = wczytaj_ustawienia(katalog)
     except BladUstawien as e:

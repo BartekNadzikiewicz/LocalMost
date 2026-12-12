@@ -1,6 +1,6 @@
 @echo off
-rem Aktualizacja LocalMost (folder pobrany przez git clone).
-rem Najpierw program py (dodaje go instalator Pythona), potem python ze zmiennej PATH.
+rem Updates LocalMost (a folder downloaded with git clone).
+rem First the py program (added by the Python installer), then python from the PATH variable.
 cd /d "%~dp0"
 where py >nul 2>nul
 if not errorlevel 1 (

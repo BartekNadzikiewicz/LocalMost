@@ -1,4 +1,4 @@
-"""Rozmowy zapisane jako pliki JSON, jeden plik na rozmowę."""
+"""Conversations saved as JSON files, one file per conversation."""
 
 import json
 import re
@@ -12,7 +12,10 @@ WZOR_ID = r"^\d{8}-\d{6}-[0-9a-z]{4}$"
 _ID = re.compile(WZOR_ID)
 _ROLE = ("user", "assistant")
 _POLA_ROZMOWY = {"tytul", "instrukcja_systemowa", "wiadomosci"}
-_POLA_WIADOMOSCI = {"rola", "tresc", "rozumowanie"}
+_POLA_WIADOMOSCI = {"rola", "tresc", "rozumowanie", "statystyki"}
+# model response statistics: numbers (tokens, times) and the reason the response ended
+_POLA_STATYSTYK = {"tokeny", "tokeny_na_s", "tokeny_zapytania", "pierwszy_token_s", "czas_s", "kontekst"}
+_POWODY_KONCA = {"model", "model_lub_tekst", "dlugosc", "kontekst", "zatrzymane", "blad", "przerwane"}
 
 
 class BladRozmowy(ValueError):
@@ -21,6 +24,17 @@ class BladRozmowy(ValueError):
 
 def _teraz():
     return datetime.now().astimezone().isoformat(timespec="microseconds")
+
+
+def _sprawdz_statystyki(s):
+    if not isinstance(s, dict) or set(s) - _POLA_STATYSTYK - {"koniec"}:
+        raise BladRozmowy("statystyki: nieznane pola")
+    for pole in _POLA_STATYSTYK & set(s):
+        w = s[pole]
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or not 0 <= w < 1e12:
+            raise BladRozmowy(f"statystyki: {pole} musi być liczbą")
+    if "koniec" in s and not (isinstance(s["koniec"], str) and s["koniec"] in _POWODY_KONCA):
+        raise BladRozmowy("statystyki: nieznany powód zakończenia")
 
 
 def _sprawdz(dane):
@@ -37,11 +51,13 @@ def _sprawdz(dane):
         raise BladRozmowy("wiadomosci: oczekiwana lista")
     for w in wiadomosci:
         if not isinstance(w, dict) or set(w) - _POLA_WIADOMOSCI:
-            raise BladRozmowy("wiadomość: dozwolone pola rola, tresc, rozumowanie")
+            raise BladRozmowy("wiadomość: dozwolone pola rola, tresc, rozumowanie, statystyki")
         if w.get("rola") not in _ROLE:
             raise BladRozmowy("wiadomość: rola user albo assistant")
         if not isinstance(w.get("tresc"), str) or not isinstance(w.get("rozumowanie", ""), str):
             raise BladRozmowy("wiadomość: treść musi być tekstem")
+        if "statystyki" in w:
+            _sprawdz_statystyki(w["statystyki"])
 
 
 class Rozmowy:
@@ -107,7 +123,7 @@ class Rozmowy:
         return True
 
     def lista(self):
-        """Tytuły i daty, od ostatnio zmienionej; uszkodzone pliki są pomijane."""
+        """Titles and dates, most recently changed first; damaged files are skipped."""
         if not self._katalog.is_dir():
             return []
         wynik = []

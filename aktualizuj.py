@@ -1,5 +1,5 @@
-"""Aktualizacja LocalMost pobranego przez git clone: python aktualizuj.py (albo dwuklik
-na Aktualizuj.pyw lub Aktualizuj.bat). --czekaj: na końcu czeka na Enter, żeby okno się nie zamknęło."""
+"""Updates a LocalMost downloaded with git clone: python aktualizuj.py (or a double-click
+on Aktualizuj.pyw or Aktualizuj.bat). --czekaj: waits for Enter at the end so that the window does not close."""
 
 import sys
 from pathlib import Path

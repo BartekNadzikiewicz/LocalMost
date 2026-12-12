@@ -1,2 +1,2 @@
-# Plik .bat musi mieć końce linii Windows (CRLF); git ma go nie przerabiać.
+# The .bat file must have Windows line endings (CRLF); git must not convert it.
 *.bat -text

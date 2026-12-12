@@ -1,5 +1,5 @@
-"""Test z prawdziwym llama-server. Uruchamiany tylko, gdy ustawione są zmienne:
-LLAMA_SERVER (ścieżka do programu) i TEST_MODEL (mały plik .gguf)."""
+"""Test with a real llama-server. Runs only when these variables are set:
+LLAMA_SERVER (path to the program) and TEST_MODEL (a small .gguf file)."""
 
 import http.client
 import json
@@ -35,13 +35,23 @@ class TestPrawdziwyLlamaServer(unittest.TestCase):
                 while serwer.stan()["stan"] == "ladowanie" and time.monotonic() < koniec:
                     time.sleep(0.2)
                 self.assertEqual(serwer.stan()["stan"], "gotowy", serwer.stan()["blad"])
+                self.assertEqual(serwer.stan()["kontekst"], 2048)
                 p = http.client.HTTPConnection("127.0.0.1", serwer.port, timeout=60)
                 p.request("POST", "/v1/chat/completions", headers={"Content-Type": "application/json"},
                           body=json.dumps({"messages": [{"role": "user", "content": "Hi"}],
-                                           "stream": True, "max_tokens": 5}))
+                                           "stream": True, "max_tokens": 5, "timings_per_token": True}))
                 tekst = p.getresponse().read().decode()
                 p.close()
                 self.assertIn('"delta"', tekst)
+                # the page's statistics come from these fields
+                fragmenty = [json.loads(l[6:]) for l in tekst.splitlines()
+                             if l.startswith("data: {")]
+                self.assertTrue(all("timings" in f for f in fragmenty if f["choices"][0]["delta"].get("content")))
+                ostatni = fragmenty[-1]
+                self.assertEqual(ostatni["choices"][0]["finish_reason"], "length")
+                for pole in ("cache_n", "prompt_n", "predicted_n", "predicted_per_second"):
+                    self.assertIn(pole, ostatni["timings"])
+                self.assertEqual(ostatni["timings"]["predicted_n"], 5)
                 self.assertTrue(tekst.rstrip().endswith("data: [DONE]"))
             finally:
                 serwer.zwolnij()

@@ -106,7 +106,7 @@ class TestAktualizacja(unittest.TestCase):
 
 
 class TestDwuklik(unittest.TestCase):
-    """Aktualizuj.pyw: Python z dwukliku (pythonw), bez zmiennej PATH."""
+    """Aktualizuj.pyw: Python from a double-click (pythonw), without the PATH variable."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

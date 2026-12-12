@@ -1,5 +1,5 @@
-"""Start LocalMost bez okna konsoli (dwuklik). Zamykanie: przycisk "Zamknij aplikację" na stronie.
-Komunikaty i błędy: logi/localmost.log; błąd startu pokazuje się też w oknie komunikatu."""
+"""Starts LocalMost without a console window (double-click). Closing: the "Zamknij aplikację" button on the page.
+Messages and errors: logi/localmost.log; a startup error is also shown in a message box."""
 
 import sys
 from pathlib import Path

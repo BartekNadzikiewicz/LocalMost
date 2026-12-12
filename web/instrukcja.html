@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LocalMost: instrukcja</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/wyglad.js"></script>
+<script src="/pomoc.js" defer></script>
+<script src="/instrukcja.js" defer></script>
+</head>
+<body>
+<svg class="ikony" aria-hidden="true">
+  <symbol id="i-wroc" viewBox="0 0 16 16"><path d="M13 8H3M7.5 3.5 3 8l4.5 4.5"/></symbol>
+  <symbol id="i-gora" viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5"/></symbol>
+</svg>
+
+<div class="instrukcja">
+  <nav class="spis" aria-label="Spis treści">
+    <div class="glowka-spisu">
+      <button type="button" class="pozycja wroc"><svg class="i" aria-hidden="true"><use href="#i-wroc"/></svg><span class="tytul">Wróć do aplikacji</span></button>
+      <div class="marka">LocalMost: instrukcja</div>
+    </div>
+    <div class="lista-spisu" id="spis"></div>
+  </nav>
+  <main class="czytanie" id="czytanie">
+    <div class="pasek-waski"><button type="button" class="przycisk maly wroc"><svg class="i" aria-hidden="true"><use href="#i-wroc"/></svg>Wróć do aplikacji</button></div>
+    <div class="kartka" id="kartka">
+      <h1>Instrukcja: ustawienia</h1>
+      <p class="wprowadzenie">Każde ustawienie ma tu jedno zdanie o tym, co robi, dłuższe wyjaśnienie i wartość domyślną. Spis po lewej prowadzi do konkretnego ustawienia.</p>
+    </div>
+  </main>
+</div>
+<button type="button" class="przycisk na-gore" id="na-gore" hidden><svg class="i" aria-hidden="true"><use href="#i-gora"/></svg>Na górę</button>
+</body>
+</html>

@@ -1,4 +1,4 @@
-"""Wyszukiwanie plików modeli GGUF w katalogu modeli (także w podkatalogach, jak w LM Studio)."""
+"""Finding GGUF model files in the models directory (also in subdirectories, as in LM Studio)."""
 
 import re
 from pathlib import Path
@@ -24,7 +24,7 @@ def _rozmiar(plik):
 
 
 def znajdz(katalog):
-    """Lista modeli: identyfikator (ścieżka względna z ukośnikami), nazwa pliku, rozmiar w bajtach."""
+    """List of models: identifier (relative path with forward slashes), file name, size in bytes."""
     if not katalog.is_dir():
         return []
     wynik = []
@@ -39,7 +39,7 @@ def znajdz(katalog):
 
 
 def sciezka(katalog, identyfikator):
-    """Ścieżka modelu tylko wtedy, gdy identyfikator jest na liście znalezionych modeli."""
+    """The model's path, only when the identifier is on the list of found models."""
     if not identyfikator or ".." in Path(identyfikator).parts:
         return None
     kandydat = katalog / Path(identyfikator)
